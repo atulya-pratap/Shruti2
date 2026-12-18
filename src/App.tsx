@@ -6,12 +6,10 @@ import {
   Volume2,
   VolumeX,
   Music,
-  Camera,
   ChevronLeft,
   ChevronRight,
   X,
   Compass,
-  Upload,
   RotateCcw,
   HelpCircle,
   Flower2,
@@ -668,7 +666,7 @@ function createRoyalPortraitTexture(loadedImg = null) {
 
   ctx.fillStyle = '#e8b4bc';
   ctx.font = 'italic 15px Georgia, serif';
-  ctx.fillText('Tap to Inspect or Upload Royal Portrait', 300, 722);
+  ctx.fillText('Tap to Inspect Royal Portrait', 300, 722);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -705,12 +703,11 @@ export default function App() {
   const [portraitModalOpen, setPortraitModalOpen] = useState(false);
   const [activePlaque, setActivePlaque] = useState(null);
   const [letterModalOpen, setLetterModalOpen] = useState(false);
-  const [customizerOpen, setCustomizerOpen] = useState(false);
   const [controlsModalOpen, setControlsModalOpen] = useState(false);
   const [crownRevealCardOpen, setCrownRevealCardOpen] = useState(false);
 
-  const [memories, setMemories] = useState(INITIAL_MEMORIES);
-  const [shrutiPortraitUrl, setShrutiPortraitUrl] = useState('./photo6.jpg');
+  const memories = INITIAL_MEMORIES;
+  const shrutiPortraitUrl = './photo6.jpg';
 
   const [isMuted, setIsMuted] = useState(false);
   const [musicVolume, setMusicVolume] = useState(0.55);
@@ -725,8 +722,6 @@ export default function App() {
     rightDoorPivot: null,
     crownGroup: null,
     crownLight: null,
-    memoryFrameMeshes: [],
-    portraitMesh: null,
     doorsOpening: false,
     doorsOpenAmount: 0,
     crownClaimedAnim: false,
@@ -913,49 +908,6 @@ export default function App() {
       4600
     );
   }, [flyCameraTo]);
-
-  const handleMemoryPhotoUpload = (memoryIndex, file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target.result;
-      const img = new Image();
-      img.onload = () => {
-        const mesh = sceneObjectsRef.current.memoryFrameMeshes[memoryIndex];
-        if (mesh) {
-          mesh.material.map = createMemoryFrameCanvasTexture(INITIAL_MEMORIES[memoryIndex], img);
-          mesh.material.needsUpdate = true;
-        }
-        setMemories((prev) =>
-          prev.map((m, i) => (i === memoryIndex ? { ...m, imageUrl: dataUrl } : m))
-        );
-        if (audioRef.current) audioRef.current.playSparkle();
-      };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleShrutiPortraitUpload = (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target.result;
-      const img = new Image();
-      img.onload = () => {
-        setShrutiPortraitUrl(dataUrl);
-        const portraitMesh = sceneObjectsRef.current.portraitMesh;
-        if (portraitMesh) {
-          const newTex = createRoyalPortraitTexture(img);
-          portraitMesh.material.map = newTex;
-          portraitMesh.material.needsUpdate = true;
-        }
-        if (audioRef.current) audioRef.current.playSparkle();
-      };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  };
 
   const focusMemoryFrame = useCallback(
     (index) => {
@@ -1457,7 +1409,6 @@ export default function App() {
       scene.add(rayCone);
     });
 
-    const memoryMeshes = [];
     INITIAL_MEMORIES.forEach((mem, index) => {
       const frameGroup = new THREE.Group();
       frameGroup.position.set(mem.position.x, mem.position.y, mem.position.z);
@@ -1475,7 +1426,6 @@ export default function App() {
       canvasMesh.userData = { interactType: 'memory', memoryIndex: index };
       frameGroup.add(canvasMesh);
       interactables.push(canvasMesh);
-      memoryMeshes.push(canvasMesh);
 
       if (mem.imageUrl) {
         const memImg = new Image();
@@ -1493,7 +1443,6 @@ export default function App() {
 
       scene.add(frameGroup);
     });
-    sceneObjectsRef.current.memoryFrameMeshes = memoryMeshes;
 
     // SCENE 5: PORTRAIT HALL
     const rotundaGroup = new THREE.Group();
@@ -1534,7 +1483,6 @@ export default function App() {
     portraitCanvasMesh.userData = { interactType: 'portrait' };
     portraitHolder.add(portraitCanvasMesh);
     interactables.push(portraitCanvasMesh);
-    sceneObjectsRef.current.portraitMesh = portraitCanvasMesh;
 
     const defaultPortraitImg = new Image();
     defaultPortraitImg.onload = () => {
@@ -2316,7 +2264,7 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          TOP NAVIGATION & ROYAL AUDIO / PHOTO CUSTOMIZER BAR (MOBILE READY)
+          TOP NAVIGATION & ROYAL AUDIO BAR (MOBILE READY)
       ==================================================================== */}
       {stage !== 'invitation' && (
         <header className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-3 sm:px-8 py-2.5 sm:py-3.5 bg-gradient-to-b from-[#1a040a]/95 via-[#1a040a]/65 to-transparent">
@@ -2336,15 +2284,6 @@ export default function App() {
 
           {/* Right Controls: All accessible on both Phone and Desktop */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <button
-              onClick={() => setCustomizerOpen(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-sm border border-[#d4af37]/60 bg-[#3b0a18]/90 hover:bg-[#4a0e1e] text-[#f3e5ab] text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer"
-              title="Upload Shruti's Portrait & Memory Photos"
-            >
-              <Camera className="w-3.5 h-3.5 text-[#d4af37]" />
-              <span>Photos</span>
-            </button>
-
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[#d4af37]/35 bg-[#24050e]/80">
               <Music className="w-3.5 h-3.5 text-[#d4af37]" />
               <input
@@ -2458,7 +2397,6 @@ export default function App() {
         !activePlaque &&
         !letterModalOpen &&
         !crownRevealCardOpen &&
-        !customizerOpen &&
         !controlsModalOpen && (
           <div
             style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
@@ -2543,7 +2481,7 @@ export default function App() {
               <X className="w-5 h-5" />
             </button>
 
-            {/* Left Column: Photograph Display & Instant Owner Upload */}
+            {/* Left Column: Photograph Display */}
             <div className="relative bg-[#160309] flex flex-col items-center justify-center p-4 sm:p-6 border-b md:border-b-0 md:border-r border-[#d4af37]/40">
               {currentMemory.imageUrl ? (
                 <img
@@ -2563,21 +2501,6 @@ export default function App() {
                   </p>
                 </div>
               )}
-
-              <label className="mt-3 inline-flex items-center gap-2 px-3.5 py-2 rounded-sm border border-[#d4af37]/70 bg-[#3b0a18] hover:bg-[#4a0e1e] text-[#f3e5ab] text-[11px] sm:text-xs tracking-wider uppercase cursor-pointer transition">
-                <Upload className="w-3.5 h-3.5 text-[#d4af37]" />
-                <span>Replace Photograph</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      handleMemoryPhotoUpload(activeMemoryIndex, e.target.files[0]);
-                    }
-                  }}
-                />
-              </label>
             </div>
 
             {/* Right Column: Editorial Memory Story & Navigation */}
@@ -2670,22 +2593,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              <label className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#b8860b] via-[#d4af37] to-[#b8860b] text-[#1a040a] font-bold text-xs tracking-widest uppercase rounded-sm cursor-pointer shadow-lg">
-                <Upload className="w-4 h-4" />
-                <span>Upload Shruti's Portrait</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      handleShrutiPortraitUpload(e.target.files[0]);
-                    }
-                  }}
-                />
-              </label>
-
+            <div className="flex items-center justify-center">
               <button
                 onClick={() => {
                   setPortraitModalOpen(false);
@@ -2899,82 +2807,6 @@ export default function App() {
                 <Compass className="w-4 h-4" />
                 <span>[ FREE EXPLORE PALACE ]</span>
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ====================================================================
-          ROYAL PHOTO CUSTOMIZER DRAWER
-      ==================================================================== */}
-      {customizerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-[#20040c] border-l-2 border-[#d4af37] h-full overflow-y-auto p-5 sm:p-6 text-[#fdfbf7]">
-            <div className="flex items-center justify-between pb-4 border-b border-[#d4af37]/40 mb-5">
-              <div className="flex items-center gap-2">
-                <Camera className="w-5 h-5 text-[#d4af37]" />
-                <h3 className="text-base sm:text-lg font-bold tracking-wider text-[#f3e5ab] uppercase">
-                  Royal Photo Archives
-                </h3>
-              </div>
-              <button
-                onClick={() => setCustomizerOpen(false)}
-                className="p-1.5 rounded-full border border-[#d4af37]/50 text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-[#e8b4bc] italic mb-5">
-              Upload real photographs for Princess Shruti’s central portrait and the five Memory
-              Gallery frames. They immediately appear inside the 3D palace frames.
-            </p>
-
-            <div className="p-4 border border-[#d4af37]/50 bg-[#3b0a18]/60 rounded-sm mb-5">
-              <div className="text-xs font-bold tracking-widest text-[#d4af37] uppercase mb-1">
-                Scene V — Central Masterpiece Frame
-              </div>
-              <div className="text-sm font-bold text-[#fdfbf7] mb-3">
-                Princess Shruti’s Royal Portrait
-              </div>
-              <label className="inline-flex items-center gap-2 px-4 py-2 bg-[#d4af37] text-[#1a040a] font-bold text-xs tracking-wider uppercase rounded-sm cursor-pointer hover:bg-[#f3e5ab] transition">
-                <Upload className="w-3.5 h-3.5" />
-                <span>{shrutiPortraitUrl ? 'Change Portrait Photo' : 'Upload Portrait Photo'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) handleShrutiPortraitUpload(e.target.files[0]);
-                  }}
-                />
-              </label>
-            </div>
-
-            <div className="space-y-3 pb-8">
-              {memories.map((mem, idx) => (
-                <div
-                  key={mem.id}
-                  className="p-3.5 border border-[#d4af37]/35 bg-[#2c0712]/80 rounded-sm flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-[#d4af37] font-bold">{mem.code}</div>
-                    <div className="text-xs font-bold text-[#fdfbf7] truncate">{mem.title}</div>
-                  </div>
-                  <label className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#d4af37] text-[#f3e5ab] text-[11px] tracking-wider uppercase rounded-sm cursor-pointer hover:bg-[#d4af37] hover:text-[#1a040a] transition">
-                    <Upload className="w-3 h-3" />
-                    <span>{mem.imageUrl ? 'Replace' : 'Upload'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files?.[0]) handleMemoryPhotoUpload(idx, e.target.files[0]);
-                      }}
-                    />
-                  </label>
-                </div>
-              ))}
             </div>
           </div>
         </div>
