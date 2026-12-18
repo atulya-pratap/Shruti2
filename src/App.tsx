@@ -13,7 +13,10 @@ import {
   RotateCcw,
   HelpCircle,
   Flower2,
-  Move
+  Move,
+  Download,
+  Play,
+  Pause
 } from 'lucide-react';
 
 // ============================================================================
@@ -184,8 +187,8 @@ const SCENE_WAYPOINTS = [
     id: 'reveal',
     label: 'IX. Royal Reveal',
     shortLabel: 'Finale',
-    pos: { x: 0, y: 18.5, z: -132 },
-    lookAt: { x: 0, y: 6.0, z: -40 },
+    pos: { x: 0, y: 19.5, z: -134 },
+    lookAt: { x: 0, y: 12.5, z: 28 },
     description: 'The grand finale overlooking the palace and rose kingdom.'
   }
 ];
@@ -205,6 +208,7 @@ class RoyalAudioEngine {
     this.musicVolume = 0.55;
     this.sfxEnabled = true;
     this.loopTimer = null;
+    this.fadeTimer = null;
     this.lastStepTime = 0;
   }
 
@@ -212,7 +216,7 @@ class RoyalAudioEngine {
     if (!this.bgmAudio) {
       this.bgmAudio = new Audio('./music.mp3');
       this.bgmAudio.loop = true;
-      this.bgmAudio.volume = this.isMuted ? 0 : this.musicVolume;
+      this.bgmAudio.volume = 0;
     }
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
@@ -242,12 +246,35 @@ class RoyalAudioEngine {
     if (this.isPlaying) return;
     this.isPlaying = true;
     if (this.bgmAudio) {
+      this.bgmAudio.volume = 0;
+      this.bgmAudio.muted = this.isMuted;
       this.bgmAudio.play().catch(() => {});
+      if (this.fadeTimer) clearInterval(this.fadeTimer);
+      const startTime = performance.now();
+      const fadeDuration = 1800;
+      this.fadeTimer = setInterval(() => {
+        if (!this.bgmAudio) {
+          clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+          return;
+        }
+        const progress = Math.min(1, (performance.now() - startTime) / fadeDuration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        this.bgmAudio.volume = this.isMuted ? 0 : this.musicVolume * eased;
+        if (progress >= 1) {
+          clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+        }
+      }, 45);
     }
   }
 
   setVolume(val) {
     this.musicVolume = val;
+    if (this.fadeTimer) {
+      clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
     if (this.bgmAudio) {
       this.bgmAudio.volume = this.isMuted ? 0 : val;
     }
@@ -367,8 +394,58 @@ class RoyalAudioEngine {
     osc.stop(t + 0.085);
   }
 
+  playSealBreak() {
+    this.init();
+    if (!this.ctx || !this.sfxEnabled || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    const snap = this.ctx.createOscillator();
+    const snapEnv = this.ctx.createGain();
+    snap.type = 'triangle';
+    snap.frequency.setValueAtTime(520, now);
+    snap.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+    snapEnv.gain.setValueAtTime(0.08, now);
+    snapEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    snap.connect(snapEnv);
+    snapEnv.connect(this.sfxGain);
+    snap.start(now);
+    snap.stop(now + 0.13);
+    setTimeout(() => this.playSparkle(), 90);
+  }
+
+  playFirework() {
+    if (!this.ctx || !this.sfxEnabled || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    const thump = this.ctx.createOscillator();
+    const thumpEnv = this.ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(160, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.25);
+    thumpEnv.gain.setValueAtTime(0.045, now);
+    thumpEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    thump.connect(thumpEnv);
+    thumpEnv.connect(this.sfxGain);
+    thump.start(now);
+    thump.stop(now + 0.32);
+
+    const chimes = [1046.5, 1318.5, 1567.98, 2093.0];
+    chimes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq + (Math.random() - 0.5) * 35, now + 0.04 + idx * 0.04);
+      env.gain.setValueAtTime(0.0001, now + 0.04 + idx * 0.04);
+      env.gain.linearRampToValueAtTime(0.018, now + 0.06 + idx * 0.04);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.55 + idx * 0.06);
+      osc.connect(env);
+      env.connect(this.sfxGain);
+      osc.start(now + 0.04 + idx * 0.04);
+      osc.stop(now + 0.65 + idx * 0.06);
+    });
+  }
+
   dispose() {
     this.isPlaying = false;
+    if (this.fadeTimer) clearInterval(this.fadeTimer);
     if (this.bgmAudio) {
       this.bgmAudio.pause();
       this.bgmAudio = null;
@@ -546,18 +623,18 @@ function createMemoryFrameCanvasTexture(memory, loadedImg = null) {
   ctx.strokeRect(36, 496, 440, 108);
 
   ctx.fillStyle = '#d4af37';
-  ctx.font = 'bold 18px Georgia, serif';
+  ctx.font = 'bold 18px Cinzel, Georgia, serif';
   ctx.textAlign = 'center';
   ctx.fillText(memory.code, 256, 530);
 
   ctx.fillStyle = '#fdfbf7';
-  ctx.font = 'bold 20px Georgia, serif';
+  ctx.font = '600 26px "Cormorant Garamond", Georgia, serif';
   const shortTitle =
     memory.title.length > 34 ? memory.title.slice(0, 32) + '...' : memory.title;
   ctx.fillText(shortTitle, 256, 562);
 
   ctx.fillStyle = '#e8b4bc';
-  ctx.font = 'italic 15px Georgia, serif';
+  ctx.font = 'italic 18px "Cormorant Garamond", Georgia, serif';
   ctx.fillText('Tap to Open Royal Memory', 256, 588);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -656,22 +733,361 @@ function createRoyalPortraitTexture(loadedImg = null) {
   ctx.strokeRect(46, 624, 508, 110);
 
   ctx.fillStyle = '#d4af37';
-  ctx.font = 'bold 19px Georgia, serif';
+  ctx.font = '600 18px Cinzel, Georgia, serif';
   ctx.textAlign = 'center';
   ctx.fillText('HER ROYAL HIGHNESS', 300, 658);
 
   ctx.fillStyle = '#fdfbf7';
-  ctx.font = 'bold 30px Georgia, serif';
+  ctx.font = 'bold 28px Cinzel, Georgia, serif';
   ctx.fillText('PRINCESS SHRUTI', 300, 696);
 
   ctx.fillStyle = '#e8b4bc';
-  ctx.font = 'italic 15px Georgia, serif';
-  ctx.fillText('Tap to Inspect Royal Portrait', 300, 722);
+  ctx.font = 'italic 19px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText('Tap to Inspect Royal Portrait', 300, 724);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+  const words = text.split(' ');
+  let line = '';
+  let currY = y;
+  words.forEach((word, i) => {
+    const testLine = line + word + ' ';
+    if (ctx.measureText(testLine).width > maxWidth && i > 0) {
+      ctx.fillText(line.trim(), x, currY);
+      line = word + ' ';
+      currY += lineHeight;
+    } else {
+      line = testLine;
+    }
+  });
+  if (line.trim()) {
+    ctx.fillText(line.trim(), x, currY);
+  }
+}
+
+function createGardenPlaqueTexture(plaque) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 348;
+  const ctx = canvas.getContext('2d');
+
+  const bg = ctx.createLinearGradient(0, 0, 512, 348);
+  bg.addColorStop(0, '#3a2410');
+  bg.addColorStop(0.5, '#271709');
+  bg.addColorStop(1, '#1a0f05');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 348);
+
+  // Double engraved gold borders
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(14, 14, 484, 320);
+  ctx.strokeStyle = 'rgba(243, 229, 171, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(26, 26, 460, 296);
+
+  // Corner brass rivets
+  [
+    [36, 36],
+    [476, 36],
+    [36, 312],
+    [476, 312]
+  ].forEach(([rx, ry]) => {
+    ctx.fillStyle = '#f3e5ab';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 17px Cinzel, Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(plaque.title, 256, 78);
+
+  // Delicate divider
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(156, 98);
+  ctx.lineTo(356, 98);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fdfbf7';
+  ctx.font = 'italic 600 32px "Cormorant Garamond", Georgia, serif';
+  wrapCanvasText(ctx, `"${plaque.quote}"`, 256, 152, 410, 42);
+
+  ctx.fillStyle = '#e8b4bc';
+  ctx.font = 'italic 20px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(plaque.subtext, 256, 272);
+
+  ctx.fillStyle = 'rgba(243, 229, 171, 0.72)';
+  ctx.font = '14px Cinzel, Georgia, serif';
+  ctx.fillText('TAP TO READ INSCRIPTION', 256, 304);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGlowSpriteTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  g.addColorStop(0.28, 'rgba(255, 238, 178, 0.9)');
+  g.addColorStop(0.65, 'rgba(244, 178, 110, 0.25)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createLanternTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, '#ffd485');
+  g.addColorStop(0.45, '#ffebae');
+  g.addColorStop(0.82, '#ffbc5a');
+  g.addColorStop(1, '#d97a29');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  ctx.strokeStyle = 'rgba(130, 55, 10, 0.22)';
+  ctx.lineWidth = 2;
+  for (let y = 24; y < 120; y += 26) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(64, y);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+async function generateRoyalCertificate(portraitUrl) {
+  if (document.fonts && document.fonts.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // proceed with fallback serif
+    }
+  }
+  return new Promise((resolve) => {
+    const draw = (loadedImg) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1200;
+      canvas.height = 1600;
+      const ctx = canvas.getContext('2d');
+
+      // Deep velvet burgundy backdrop
+      const outerGrad = ctx.createLinearGradient(0, 0, 1200, 1600);
+      outerGrad.addColorStop(0, '#2a0612');
+      outerGrad.addColorStop(0.5, '#3b0a18');
+      outerGrad.addColorStop(1, '#1a0309');
+      ctx.fillStyle = outerGrad;
+      ctx.fillRect(0, 0, 1200, 1600);
+
+      // Parchment center sheet
+      const pad = 68;
+      const pGrad = ctx.createRadialGradient(600, 740, 80, 600, 800, 780);
+      pGrad.addColorStop(0, '#fffdf7');
+      pGrad.addColorStop(0.62, '#f5ead6');
+      pGrad.addColorStop(1, '#e6d2b0');
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(pad, pad, 1200 - pad * 2, 1600 - pad * 2);
+
+      // Ornate gold frames
+      ctx.strokeStyle = '#c59b27';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(pad + 18, pad + 18, 1200 - (pad + 18) * 2, 1600 - (pad + 18) * 2);
+      ctx.strokeStyle = '#8b6a15';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(pad + 34, pad + 34, 1200 - (pad + 34) * 2, 1600 - (pad + 34) * 2);
+
+      // Corner rosettes
+      [
+        [pad + 34, pad + 34],
+        [1200 - pad - 34, pad + 34],
+        [pad + 34, 1600 - pad - 34],
+        [1200 - pad - 34, 1600 - pad - 34]
+      ].forEach(([cx, cy]) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#d4af37';
+        ctx.fillRect(-10, -10, 20, 20);
+        ctx.fillStyle = '#5c0e22';
+        ctx.fillRect(-5, -5, 10, 10);
+        ctx.restore();
+      });
+
+      // Top crown emblem
+      ctx.save();
+      ctx.translate(600, 215);
+      ctx.fillStyle = '#d4af37';
+      ctx.strokeStyle = '#8b6a15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-66, 30);
+      ctx.lineTo(-80, -28);
+      ctx.lineTo(-32, 2);
+      ctx.lineTo(0, -52);
+      ctx.lineTo(32, 2);
+      ctx.lineTo(80, -28);
+      ctx.lineTo(66, 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#8b6a15';
+      ctx.fillRect(-68, 36, 136, 10);
+      ctx.restore();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7a091e';
+      ctx.font = 'bold 24px Cinzel, Georgia, serif';
+      ctx.fillText('THE DISNEY REGENCY', 600, 315);
+
+      ctx.fillStyle = '#8b6a15';
+      ctx.font = '600 18px Cinzel, Georgia, serif';
+      ctx.fillText('OFFICIAL ROYAL CORONATION PROCLAMATION', 600, 354);
+
+      // Divider rule
+      ctx.strokeStyle = '#c59b27';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(310, 382);
+      ctx.lineTo(890, 382);
+      ctx.stroke();
+
+      // Portrait Oval Frame
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(600, 610, 165, 200, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#3b0a18';
+      ctx.fill();
+      ctx.clip();
+      if (loadedImg) {
+        const boxW = 330;
+        const boxH = 400;
+        const imgRatio = loadedImg.width / loadedImg.height;
+        const boxRatio = boxW / boxH;
+        let dw = boxW;
+        let dh = boxH;
+        let ox = 600 - boxW / 2;
+        let oy = 610 - boxH / 2;
+        if (imgRatio > boxRatio) {
+          dw = boxH * imgRatio;
+          ox = 600 - dw / 2;
+        } else {
+          dh = boxW / imgRatio;
+          oy = 610 - dh / 2;
+        }
+        ctx.drawImage(loadedImg, ox, oy, dw, dh);
+      } else {
+        ctx.fillStyle = '#f3e5ab';
+        ctx.font = 'italic bold 128px "Cormorant Garamond", Georgia, serif';
+        ctx.fillText('S', 600, 650);
+      }
+      ctx.restore();
+
+      // Gold oval rings
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.ellipse(600, 610, 168, 203, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#8b6a15';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(600, 610, 180, 215, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#5c3a21';
+      ctx.font = 'italic 30px "Cormorant Garamond", Georgia, serif';
+      ctx.fillText('By decree of the Golden Court, it is hereby proclaimed that', 600, 888);
+
+      ctx.fillStyle = '#3b0a18';
+      ctx.font = 'bold 54px Cinzel, Georgia, serif';
+      ctx.fillText('PRINCESS SHRUTI', 600, 962);
+
+      ctx.fillStyle = '#7a091e';
+      ctx.font = '600 22px Cinzel, Georgia, serif';
+      ctx.fillText('HER ROYAL HIGHNESS • SOVEREIGN OF THE ROSE KINGDOM', 600, 1006);
+
+      ctx.fillStyle = '#2c1810';
+      ctx.font = 'italic 31px "Cormorant Garamond", Georgia, serif';
+      wrapCanvasText(
+        ctx,
+        'has claimed her rightful crown in recognition of her radiant smile, unmistakable brilliance, effortless grace, and thoughtful heart.',
+        600,
+        1078,
+        820,
+        44
+      );
+
+      // Decorative seal on bottom left
+      ctx.save();
+      ctx.translate(295, 1345);
+      ctx.fillStyle = '#7a091e';
+      ctx.beginPath();
+      ctx.arc(0, 0, 68, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#f3e5ab';
+      ctx.font = 'bold 18px Cinzel, Georgia, serif';
+      ctx.fillText('ROYAL', 0, -6);
+      ctx.fillText('SEAL', 0, 18);
+      ctx.restore();
+
+      // Date & Signature bottom right
+      const dateStr = new Date().toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
+      ctx.fillStyle = '#5c3a21';
+      ctx.font = 'italic 26px "Cormorant Garamond", Georgia, serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('Sealed in Golden Light', 970, 1318);
+      ctx.strokeStyle = '#8b6a15';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(640, 1336);
+      ctx.lineTo(970, 1336);
+      ctx.stroke();
+      ctx.fillStyle = '#3b0a18';
+      ctx.font = 'bold 24px Cinzel, Georgia, serif';
+      ctx.fillText('YOUR ROYAL KINGDOM', 970, 1372);
+      ctx.fillStyle = '#7a091e';
+      ctx.font = '600 18px Cinzel, Georgia, serif';
+      ctx.fillText(`PRINCESS DAY • ${dateStr.toUpperCase()}`, 970, 1404);
+
+      resolve(canvas.toDataURL('image/png'));
+    };
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => draw(img);
+    img.onerror = () => draw(null);
+    img.src = portraitUrl;
+  });
 }
 
 const PLACEHOLDER_IMG =
@@ -703,8 +1119,11 @@ export default function App() {
   const [portraitModalOpen, setPortraitModalOpen] = useState(false);
   const [activePlaque, setActivePlaque] = useState(null);
   const [letterModalOpen, setLetterModalOpen] = useState(false);
+  const [letterPhase, setLetterPhase] = useState('sealed');
   const [controlsModalOpen, setControlsModalOpen] = useState(false);
   const [crownRevealCardOpen, setCrownRevealCardOpen] = useState(false);
+  const [tourActive, setTourActive] = useState(false);
+  const [certStatus, setCertStatus] = useState('idle');
 
   const memories = INITIAL_MEMORIES;
   const shrutiPortraitUrl = './photo6.jpg';
@@ -716,6 +1135,10 @@ export default function App() {
 
   const mountRef = useRef(null);
   const audioRef = useRef(null);
+  const tourTimerRef = useRef(null);
+  const tourStepRef = useRef(0);
+  const tourActiveRef = useRef(false);
+  const sealTimerRef = useRef(null);
   const sceneObjectsRef = useRef({
     camera: null,
     leftDoorPivot: null,
@@ -726,33 +1149,86 @@ export default function App() {
     doorsOpenAmount: 0,
     crownClaimedAnim: false,
     crownHeightOffset: 0,
+    fireworksActive: false,
     cameraTween: null,
     playerYaw: 0,
     playerPitch: 0,
     moveState: { forward: 0, right: 0 },
-    isDraggingLook: false
+    isDraggingLook: false,
+    modalOpen: false
   });
   const handlersRef = useRef({});
 
   useEffect(() => {
     audioRef.current = new RoyalAudioEngine();
     return () => {
+      if (tourTimerRef.current) clearTimeout(tourTimerRef.current);
+      if (sealTimerRef.current) clearTimeout(sealTimerRef.current);
       if (audioRef.current) audioRef.current.dispose();
     };
   }, []);
 
   useEffect(() => {
+    sceneObjectsRef.current.fireworksActive = stage === 'final_reveal';
+  }, [stage]);
+
+  useEffect(() => {
+    sceneObjectsRef.current.modalOpen =
+      stage === 'invitation' ||
+      activeMemoryIndex !== null ||
+      portraitModalOpen ||
+      activePlaque !== null ||
+      letterModalOpen ||
+      crownRevealCardOpen ||
+      controlsModalOpen;
+  }, [
+    stage,
+    activeMemoryIndex,
+    portraitModalOpen,
+    activePlaque,
+    letterModalOpen,
+    crownRevealCardOpen,
+    controlsModalOpen
+  ]);
+
+  // Real preloading of the 6 palace photos + fonts (with safety timeout so it never stalls)
+  useEffect(() => {
     if (stage !== 'invitation') return;
-    const interval = setInterval(() => {
-      setLoadingProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          return 100;
-        }
-        return prev + 4;
-      });
-    }, 65);
-    return () => clearInterval(interval);
+    const imageUrls = [
+      ...INITIAL_MEMORIES.map((m) => m.imageUrl).filter(Boolean),
+      './photo6.jpg'
+    ];
+    let completed = 0;
+    const total = imageUrls.length + 1; // +1 for webfont readiness
+    let cancelled = false;
+
+    const markDone = () => {
+      if (cancelled) return;
+      completed = Math.min(total, completed + 1);
+      setLoadingProgress(Math.round((completed / total) * 100));
+    };
+
+    imageUrls.forEach((url) => {
+      const img = new Image();
+      img.onload = markDone;
+      img.onerror = markDone;
+      img.src = url;
+    });
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(markDone).catch(markDone);
+    } else {
+      markDone();
+    }
+
+    const safety = setTimeout(() => {
+      if (!cancelled) setLoadingProgress(100);
+    }, 4500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(safety);
+    };
   }, [stage]);
 
   const flyCameraTo = useCallback((targetPos, targetLookAt, duration = 2400, onComplete = null) => {
@@ -774,8 +1250,58 @@ export default function App() {
     };
   }, []);
 
+  const stopGuidedTour = useCallback(() => {
+    tourActiveRef.current = false;
+    setTourActive(false);
+    if (tourTimerRef.current) {
+      clearTimeout(tourTimerRef.current);
+      tourTimerRef.current = null;
+    }
+  }, []);
+
+  const openRoyalLetter = useCallback(() => {
+    if (sealTimerRef.current) clearTimeout(sealTimerRef.current);
+    setLetterPhase('sealed');
+    setLetterModalOpen(true);
+    setActiveWaypoint('letter');
+    if (audioRef.current) audioRef.current.playSparkle();
+    flyCameraTo({ x: 0, y: 2.6, z: -85.2 }, { x: 0, y: 1.75, z: -88.5 }, 1300);
+  }, [flyCameraTo]);
+
+  const breakWaxSeal = useCallback(() => {
+    setLetterPhase((prev) => {
+      if (prev !== 'sealed') return prev;
+      if (audioRef.current) audioRef.current.playSealBreak();
+      if (sealTimerRef.current) clearTimeout(sealTimerRef.current);
+      sealTimerRef.current = setTimeout(() => {
+        setLetterPhase('open');
+      }, 540);
+      return 'breaking';
+    });
+  }, []);
+
+  const handleDownloadCertificate = useCallback(async () => {
+    if (certStatus === 'saving') return;
+    setCertStatus('saving');
+    if (audioRef.current) audioRef.current.playSparkle();
+    try {
+      const dataUrl = await generateRoyalCertificate(shrutiPortraitUrl);
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = 'Princess-Shruti-Royal-Coronation-Certificate.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setCertStatus('saved');
+      setTimeout(() => setCertStatus('idle'), 2800);
+    } catch {
+      setCertStatus('idle');
+    }
+  }, [certStatus, shrutiPortraitUrl]);
+
   const navigateToWaypoint = useCallback(
-    (waypointId) => {
+    (waypointId, fromTour = false) => {
+      if (!fromTour) stopGuidedTour();
       const wp = SCENE_WAYPOINTS.find((w) => w.id === waypointId);
       if (!wp) return;
 
@@ -815,10 +1341,11 @@ export default function App() {
         sc.playerPitch = euler.x;
       });
     },
-    [doorsOpened, flyCameraTo]
+    [doorsOpened, flyCameraTo, stopGuidedTour]
   );
 
   const handleEnterPalace = () => {
+    stopGuidedTour();
     if (audioRef.current) {
       audioRef.current.startMusic();
       audioRef.current.playSparkle();
@@ -892,6 +1419,7 @@ export default function App() {
   }, [crownClaimed, flyCameraTo]);
 
   const handleLaunchFinalReveal = useCallback(() => {
+    stopGuidedTour();
     setCrownRevealCardOpen(false);
     setLetterModalOpen(false);
     setPortraitModalOpen(false);
@@ -904,10 +1432,10 @@ export default function App() {
     }
     flyCameraTo(
       { x: 0, y: 19.5, z: -134 },
-      { x: 0, y: 6.5, z: -38 },
+      { x: 0, y: 12.5, z: 28 },
       4600
     );
-  }, [flyCameraTo]);
+  }, [flyCameraTo, stopGuidedTour]);
 
   const focusMemoryFrame = useCallback(
     (index) => {
@@ -925,7 +1453,134 @@ export default function App() {
     [flyCameraTo, memories]
   );
 
-  handlersRef.current = { handleOpenGrandDoors, focusMemoryFrame, handleClaimCrown };
+  const focusPlaque = useCallback(
+    (plaque) => {
+      if (!plaque) return;
+      if (audioRef.current) audioRef.current.playSparkle();
+      setActivePlaque(plaque);
+      setActiveWaypoint('garden');
+      flyCameraTo(
+        plaque.viewPos,
+        { x: plaque.position.x, y: 1.5, z: plaque.position.z },
+        1300
+      );
+    },
+    [flyCameraTo]
+  );
+
+  const startGuidedTour = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.startMusic();
+    }
+    if (tourTimerRef.current) clearTimeout(tourTimerRef.current);
+    tourActiveRef.current = true;
+    setTourActive(true);
+    setControlsModalOpen(false);
+
+    const steps = [
+      { dur: 3800, run: () => navigateToWaypoint('entrance', true) },
+      {
+        dur: 4200,
+        run: () => {
+          setDoorsOpened(true);
+          sceneObjectsRef.current.doorsOpening = true;
+          if (audioRef.current) audioRef.current.playDoorOpen();
+          setActiveWaypoint('gallery');
+          setStage('exploring');
+          flyCameraTo({ x: 0, y: 3.4, z: 24 }, { x: 0, y: 4.2, z: -5 }, 3200);
+        }
+      },
+      { dur: 4600, run: () => focusMemoryFrame(0) },
+      { dur: 4600, run: () => focusMemoryFrame(1) },
+      { dur: 4600, run: () => focusMemoryFrame(2) },
+      { dur: 5800, run: () => focusMemoryFrame(3) },
+      { dur: 4600, run: () => focusMemoryFrame(4) },
+      {
+        dur: 5000,
+        run: () => {
+          setActiveMemoryIndex(null);
+          setActiveWaypoint('portrait');
+          setPortraitModalOpen(true);
+          if (audioRef.current) audioRef.current.playSparkle();
+          flyCameraTo({ x: 0, y: 4.5, z: -24.5 }, { x: 0, y: 4.9, z: -31.2 }, 1500);
+        }
+      },
+      {
+        dur: 3400,
+        run: () => {
+          setPortraitModalOpen(false);
+          navigateToWaypoint('garden', true);
+        }
+      },
+      { dur: 3600, run: () => focusPlaque(GARDEN_PLAQUES[0]) },
+      { dur: 3600, run: () => focusPlaque(GARDEN_PLAQUES[1]) },
+      { dur: 3600, run: () => focusPlaque(GARDEN_PLAQUES[2]) },
+      {
+        dur: 1700,
+        run: () => {
+          setActivePlaque(null);
+          openRoyalLetter();
+        }
+      },
+      {
+        dur: 6800,
+        run: () => {
+          breakWaxSeal();
+        }
+      },
+      {
+        dur: 6800,
+        run: () => {
+          setLetterModalOpen(false);
+          setActiveWaypoint('crown');
+          handleClaimCrown();
+        }
+      },
+      {
+        dur: 0,
+        run: () => {
+          handleLaunchFinalReveal();
+        }
+      }
+    ];
+
+    tourStepRef.current = 0;
+    const runNext = () => {
+      if (!tourActiveRef.current) return;
+      const idx = tourStepRef.current;
+      if (idx >= steps.length) {
+        stopGuidedTour();
+        return;
+      }
+      const step = steps[idx];
+      tourStepRef.current += 1;
+      step.run();
+      if (step.dur > 0) {
+        tourTimerRef.current = setTimeout(runNext, step.dur);
+      } else {
+        stopGuidedTour();
+      }
+    };
+    runNext();
+  }, [
+    breakWaxSeal,
+    flyCameraTo,
+    focusMemoryFrame,
+    focusPlaque,
+    handleClaimCrown,
+    handleLaunchFinalReveal,
+    navigateToWaypoint,
+    openRoyalLetter,
+    stopGuidedTour
+  ]);
+
+  handlersRef.current = {
+    handleOpenGrandDoors,
+    focusMemoryFrame,
+    handleClaimCrown,
+    openRoyalLetter,
+    focusPlaque
+  };
 
   // ============================================================================
   // THREE.JS COMPLETE 3D PALACE CONSTRUCTION & INTERACTION LOOP
@@ -1067,6 +1722,93 @@ export default function App() {
     sunDisc.position.set(0, 26, -195);
     scene.add(sunDisc);
 
+    const glowSpriteTex = createGlowSpriteTexture();
+
+    // Soft sunset halo behind sun disc
+    const sunHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowSpriteTex,
+        color: '#ffcf78',
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      })
+    );
+    sunHalo.position.set(0, 26, -196);
+    sunHalo.scale.set(92, 92, 1);
+    scene.add(sunHalo);
+
+    // Delicate twilight starfield across upper sky dome
+    const starCount = 280;
+    const starGeo = new THREE.BufferGeometry();
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * (Math.PI * 0.42);
+      const r = 215;
+      starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+      starPositions[i * 3 + 1] = Math.cos(phi) * r + 10;
+      starPositions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: '#fff4cf',
+      size: 1.85,
+      map: glowSpriteTex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    });
+    const starField = new THREE.Points(starGeo, starMat);
+    scene.add(starField);
+
+    // Radiant Golden Crescent Moon behind the palace skyline (seen from Finale)
+    const moonCanvas = document.createElement('canvas');
+    moonCanvas.width = 256;
+    moonCanvas.height = 256;
+    const mCtx = moonCanvas.getContext('2d');
+    mCtx.fillStyle = '#fff5d1';
+    mCtx.beginPath();
+    mCtx.arc(128, 128, 72, 0, Math.PI * 2);
+    mCtx.fill();
+    mCtx.globalCompositeOperation = 'destination-out';
+    mCtx.beginPath();
+    mCtx.arc(154, 108, 62, 0, Math.PI * 2);
+    mCtx.fill();
+    const moonTex = new THREE.CanvasTexture(moonCanvas);
+    moonTex.colorSpace = THREE.SRGBColorSpace;
+    const moonSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: moonTex,
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false,
+        fog: false
+      })
+    );
+    moonSprite.position.set(34, 46, 125);
+    moonSprite.scale.set(22, 22, 1);
+    scene.add(moonSprite);
+
+    const moonHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowSpriteTex,
+        color: '#ffe9a8',
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      })
+    );
+    moonHalo.position.set(34, 46, 126);
+    moonHalo.scale.set(52, 52, 1);
+    scene.add(moonHalo);
+
     const interactables = [];
 
     // SCENE 1: EXTERIOR
@@ -1115,6 +1857,57 @@ export default function App() {
     const spireTop = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.4, 16), matGold);
     spireTop.position.y = 3.2;
     fountainGroup.add(spireTop);
+
+    // Animated sparkling fountain jets & water ripples
+    const fountainDropCount = 128;
+    const fountainDropGeo = new THREE.BufferGeometry();
+    const fountainDropPos = new Float32Array(fountainDropCount * 3);
+    const fountainDropMeta = [];
+    for (let i = 0; i < fountainDropCount; i++) {
+      const isCenter = i < 24;
+      const angle = isCenter ? Math.random() * Math.PI * 2 : ((i - 24) % 8) * ((Math.PI * 2) / 8);
+      fountainDropMeta.push({
+        isCenter,
+        angle,
+        phase: Math.random(),
+        speed: isCenter ? 0.8 + Math.random() * 0.25 : 0.65 + Math.random() * 0.22,
+        spread: isCenter ? 0.35 : 2.3 + Math.random() * 0.35
+      });
+    }
+    fountainDropGeo.setAttribute('position', new THREE.BufferAttribute(fountainDropPos, 3));
+    const fountainSpray = new THREE.Points(
+      fountainDropGeo,
+      new THREE.PointsMaterial({
+        color: '#dff4ff',
+        map: glowSpriteTex,
+        size: 0.42,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    fountainGroup.add(fountainSpray);
+
+    const fountainRipples = [];
+    for (let r = 0; r < 2; r++) {
+      const rip = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.32, 32),
+        new THREE.MeshBasicMaterial({
+          color: '#e6f7ff',
+          transparent: true,
+          opacity: 0.45,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      rip.rotation.x = -Math.PI / 2;
+      rip.position.y = 0.9;
+      rip.userData = { offset: r * 0.5 };
+      fountainGroup.add(rip);
+      fountainRipples.push(rip);
+    }
+
     scene.add(fountainGroup);
 
     [-16, 16].forEach((sideX) => {
@@ -1171,6 +1964,7 @@ export default function App() {
 
       for (let wx = wingX - 13; wx <= wingX + 13; wx += 6.5) {
         [4.8, 11.2].forEach((wy) => {
+          // Front courtyard-facing golden windows
           const winFrame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 0.3), matGold);
           winFrame.position.set(wx, wy, 4.05);
           facadeGroup.add(winFrame);
@@ -1178,9 +1972,72 @@ export default function App() {
           const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 3.8), matWarmWindow);
           winGlass.position.set(wx, wy, 4.22);
           facadeGroup.add(winGlass);
+
+          // Rear garden-facing glowing windows (visible in Grand Finale panorama)
+          const backFrame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 0.3), matGold);
+          backFrame.position.set(wx, wy, -4.05);
+          facadeGroup.add(backFrame);
+
+          const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 3.8), matWarmWindow);
+          backGlass.position.set(wx, wy, -4.22);
+          backGlass.rotation.y = Math.PI;
+          facadeGroup.add(backGlass);
         });
       }
     });
+
+    // Fairytale cylindrical side turrets & golden finials framing the palace skyline
+    [
+      { x: -42, h: 20, r: 3.1, spireH: 10 },
+      { x: -16, h: 22, r: 2.5, spireH: 9.5 },
+      { x: 16, h: 22, r: 2.5, spireH: 9.5 },
+      { x: 42, h: 20, r: 3.1, spireH: 10 }
+    ].forEach((tr) => {
+      const tower = new THREE.Mesh(
+        new THREE.CylinderGeometry(tr.r * 0.96, tr.r, tr.h, 18),
+        matCreamStone
+      );
+      tower.position.set(tr.x, tr.h / 2, 0);
+      tower.castShadow = true;
+      facadeGroup.add(tower);
+
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(tr.r * 1.02, 0.22, 10, 24),
+        matGold
+      );
+      band.rotation.x = Math.PI / 2;
+      band.position.set(tr.x, tr.h - 0.1, 0);
+      facadeGroup.add(band);
+
+      const spire = new THREE.Mesh(
+        new THREE.ConeGeometry(tr.r * 1.18, tr.spireH, 18),
+        matMansardRoof
+      );
+      spire.position.set(tr.x, tr.h + tr.spireH / 2, 0);
+      facadeGroup.add(spire);
+
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 10), matGold);
+      finial.position.set(tr.x, tr.h + tr.spireH + 0.35, 0);
+      facadeGroup.add(finial);
+
+      const towerWin = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.3, 2.5),
+        matWarmWindow
+      );
+      towerWin.position.set(tr.x, tr.h - 4.2, -tr.r - 0.05);
+      towerWin.rotation.y = Math.PI;
+      facadeGroup.add(towerWin);
+    });
+
+    // Rear golden terrace trim & central glowing rose window
+    const rearRoseWindow = new THREE.Mesh(new THREE.CircleGeometry(2.6, 24), matWarmWindow);
+    rearRoseWindow.position.set(0, 12.2, -4.32);
+    rearRoseWindow.rotation.y = Math.PI;
+    facadeGroup.add(rearRoseWindow);
+
+    const rearRoseRing = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.24, 12, 28), matGold);
+    rearRoseRing.position.set(0, 12.2, -4.28);
+    facadeGroup.add(rearRoseRing);
 
     const centerHeader = new THREE.Mesh(new THREE.BoxGeometry(16, 7.5, 8.5), matCreamStone);
     centerHeader.position.set(0, 12.25, 0);
@@ -1409,6 +2266,7 @@ export default function App() {
       scene.add(rayCone);
     });
 
+    const loadedFrameRefreshers = [];
     INITIAL_MEMORIES.forEach((mem, index) => {
       const frameGroup = new THREE.Group();
       frameGroup.position.set(mem.position.x, mem.position.y, mem.position.z);
@@ -1427,9 +2285,18 @@ export default function App() {
       frameGroup.add(canvasMesh);
       interactables.push(canvasMesh);
 
+      let loadedMemImg = null;
+      loadedFrameRefreshers.push(() => {
+        if (frameMat.map) frameMat.map.dispose();
+        frameMat.map = createMemoryFrameCanvasTexture(mem, loadedMemImg);
+        frameMat.needsUpdate = true;
+      });
+
       if (mem.imageUrl) {
         const memImg = new Image();
         memImg.onload = () => {
+          loadedMemImg = memImg;
+          if (frameMat.map) frameMat.map.dispose();
           frameMat.map = createMemoryFrameCanvasTexture(mem, memImg);
           frameMat.needsUpdate = true;
         };
@@ -1484,12 +2351,36 @@ export default function App() {
     portraitHolder.add(portraitCanvasMesh);
     interactables.push(portraitCanvasMesh);
 
+    let loadedPortraitImg = null;
     const defaultPortraitImg = new Image();
     defaultPortraitImg.onload = () => {
+      loadedPortraitImg = defaultPortraitImg;
+      if (portraitMat.map) portraitMat.map.dispose();
       portraitMat.map = createRoyalPortraitTexture(defaultPortraitImg);
       portraitMat.needsUpdate = true;
     };
     defaultPortraitImg.src = './photo6.jpg';
+
+    // Subtle sacred golden halo behind Princess Shruti's portrait frame
+    const portraitHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowSpriteTex,
+        color: '#ffdf8a',
+        transparent: true,
+        opacity: 0.44,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    portraitHalo.position.set(0, 0.2, -0.35);
+    portraitHalo.scale.set(9.8, 11.4, 1);
+    portraitHolder.add(portraitHalo);
+
+    loadedFrameRefreshers.push(() => {
+      if (portraitMat.map) portraitMat.map.dispose();
+      portraitMat.map = createRoyalPortraitTexture(loadedPortraitImg);
+      portraitMat.needsUpdate = true;
+    });
 
     const portraitSpot = new THREE.PointLight('#ffdf91', 2.2, 16);
     portraitSpot.position.set(0, 3.8, 3.5);
@@ -1602,15 +2493,48 @@ export default function App() {
       pedestal.castShadow = true;
       pGroup.add(pedestal);
 
-      const brassPlate = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.85, 0.12), matGold);
-      brassPlate.position.set(0, 1.5, 0);
-      brassPlate.rotation.x = -Math.PI / 6;
+      const pedestalRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.05, 10, 24), matGold);
+      pedestalRing.rotation.x = Math.PI / 2;
+      pedestalRing.position.y = 1.34;
+      pGroup.add(pedestalRing);
+
+      const plaqueHolder = new THREE.Group();
+      plaqueHolder.position.set(0, 1.58, 0);
+      plaqueHolder.rotation.x = -Math.PI / 6;
+
+      const brassPlate = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.96, 0.12), matGold);
       brassPlate.userData = { interactType: 'plaque', plaqueData: plaque };
-      pGroup.add(brassPlate);
+      plaqueHolder.add(brassPlate);
       interactables.push(brassPlate);
 
+      const plaqueMat = new THREE.MeshBasicMaterial({ map: createGardenPlaqueTexture(plaque) });
+      const engravedFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.3, 0.86),
+        plaqueMat
+      );
+      engravedFace.position.z = 0.066;
+      engravedFace.userData = { interactType: 'plaque', plaqueData: plaque };
+      plaqueHolder.add(engravedFace);
+      interactables.push(engravedFace);
+
+      loadedFrameRefreshers.push(() => {
+        if (plaqueMat.map) plaqueMat.map.dispose();
+        plaqueMat.map = createGardenPlaqueTexture(plaque);
+        plaqueMat.needsUpdate = true;
+      });
+
+      pGroup.add(plaqueHolder);
       scene.add(pGroup);
     });
+
+    // Redraw all 3D canvas typography once Google Fonts finish loading
+    let sceneAlive = true;
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (!sceneAlive) return;
+        loadedFrameRefreshers.forEach((fn) => fn());
+      });
+    }
 
     // SCENE 7: ROYAL LETTER DESK
     const deskGroup = new THREE.Group();
@@ -1797,13 +2721,122 @@ export default function App() {
       dustGeo,
       new THREE.PointsMaterial({
         color: '#fae094',
-        size: 0.16,
+        map: glowSpriteTex,
+        size: 0.34,
         transparent: true,
-        opacity: 0.75,
-        blending: THREE.AdditiveBlending
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
       })
     );
     scene.add(dustPoints);
+
+    // Rose Garden warm floating fireflies
+    const fireflyCount = 68;
+    const fireflyGeo = new THREE.BufferGeometry();
+    const fireflyPos = new Float32Array(fireflyCount * 3);
+    const fireflyBase = [];
+    for (let i = 0; i < fireflyCount; i++) {
+      const fx = (Math.random() - 0.5) * 26;
+      const fy = 0.9 + Math.random() * 5.2;
+      const fz = -40 - Math.random() * 68;
+      fireflyPos[i * 3] = fx;
+      fireflyPos[i * 3 + 1] = fy;
+      fireflyPos[i * 3 + 2] = fz;
+      fireflyBase.push({ x: fx, y: fy, z: fz, phase: Math.random() * Math.PI * 2 });
+    }
+    fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPos, 3));
+    const fireflyMat = new THREE.PointsMaterial({
+      color: '#ffe58f',
+      map: glowSpriteTex,
+      size: 0.62,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
+    scene.add(fireflies);
+
+    // Floating Tangled-inspired Sky Lanterns rising above the garden & palace horizon
+    const lanternTex = createLanternTexture();
+    const lanternGeo = new THREE.CylinderGeometry(0.42, 0.3, 0.88, 10, 1, true);
+    const lanternMat = new THREE.MeshBasicMaterial({
+      map: lanternTex,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide
+    });
+    const lanternMeshes = [];
+    for (let i = 0; i < 30; i++) {
+      const lg = new THREE.Group();
+      const body = new THREE.Mesh(lanternGeo, lanternMat);
+      lg.add(body);
+      const glow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowSpriteTex,
+          color: '#ffce70',
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      glow.scale.set(2.4, 2.4, 1);
+      lg.add(glow);
+
+      const spreadSide = Math.random() < 0.5 ? -1 : 1;
+      lg.position.set(
+        spreadSide * (10 + Math.random() * 44),
+        6 + Math.random() * 38,
+        -118 + Math.random() * 195
+      );
+      lg.userData = {
+        speedY: 0.018 + Math.random() * 0.028,
+        phase: Math.random() * Math.PI * 2,
+        driftAmp: 0.008 + Math.random() * 0.012
+      };
+      scene.add(lg);
+      lanternMeshes.push(lg);
+    }
+
+    // Golden & Rose Fireworks Pool (visible behind the palace silhouette in Scene 9)
+    const fireworkColors = ['#f3e5ab', '#ffd166', '#f48fb1', '#fff5d6', '#ffb7c5'];
+    const fireworkParticlesPerBurst = 56;
+    const fireworkBursts = [];
+    const spawnFireworkBurst = (originX, originY, originZ, colorHex) => {
+      const geo = new THREE.BufferGeometry();
+      const positions = new Float32Array(fireworkParticlesPerBurst * 3);
+      const velocities = [];
+      for (let i = 0; i < fireworkParticlesPerBurst; i++) {
+        positions[i * 3] = originX;
+        positions[i * 3 + 1] = originY;
+        positions[i * 3 + 2] = originZ;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 0.24 + Math.random() * 0.38;
+        velocities.push({
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed,
+          vz: Math.sin(phi) * Math.sin(theta) * speed
+        });
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: colorHex,
+        map: glowSpriteTex,
+        size: 2.3,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      });
+      const pts = new THREE.Points(geo, mat);
+      scene.add(pts);
+      fireworkBursts.push({ pts, geo, mat, velocities, age: 0, maxAge: 1.9 + Math.random() * 0.6 });
+    };
+    let lastFireworkTime = 0;
 
     const petalCount = 110;
     const petalMeshes = [];
@@ -1836,9 +2869,6 @@ export default function App() {
     const keysPressed = {};
     const handleKeyDown = (e) => {
       keysPressed[e.code] = true;
-      if (e.code === 'Escape') {
-        setControlsModalOpen((prev) => !prev);
-      }
     };
     const handleKeyUp = (e) => {
       keysPressed[e.code] = false;
@@ -1855,10 +2885,28 @@ export default function App() {
       activePointerId = e.pointerId;
       pointerDownPos = { x: e.clientX, y: e.clientY };
       lastPointerPos = { x: e.clientX, y: e.clientY };
+      renderer.domElement.style.cursor = 'grabbing';
     };
 
+    let lastHoverCheck = 0;
     const handlePointerMove = (e) => {
-      if (!sceneObjectsRef.current.isDraggingLook || e.pointerId !== activePointerId) return;
+      if (!sceneObjectsRef.current.isDraggingLook) {
+        if (e.pointerType === 'mouse' && e.target === renderer.domElement) {
+          const now = performance.now();
+          if (now - lastHoverCheck > 80) {
+            lastHoverCheck = now;
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouseVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            mouseVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(mouseVec, camera);
+            const hits = raycaster.intersectObjects(interactables, false);
+            renderer.domElement.style.cursor =
+              hits.length > 0 && hits[0].distance < 26 ? 'pointer' : 'grab';
+          }
+        }
+        return;
+      }
+      if (e.pointerId !== activePointerId) return;
       const dx = e.clientX - lastPointerPos.x;
       const dy = e.clientY - lastPointerPos.y;
       lastPointerPos = { x: e.clientX, y: e.clientY };
@@ -1878,6 +2926,7 @@ export default function App() {
     const handlePointerUp = (e) => {
       if (!sceneObjectsRef.current.isDraggingLook) return;
       sceneObjectsRef.current.isDraggingLook = false;
+      renderer.domElement.style.cursor = 'grab';
 
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (dist < 10 && e.target === renderer.domElement) {
@@ -1898,21 +2947,9 @@ export default function App() {
             setPortraitModalOpen(true);
             flyCameraTo({ x: 0, y: 4.5, z: -24.5 }, { x: 0, y: 4.9, z: -31.2 }, 1400);
           } else if (data.interactType === 'plaque') {
-            if (audioRef.current) audioRef.current.playSparkle();
-            setActivePlaque(data.plaqueData);
-            flyCameraTo(
-              data.plaqueData.viewPos,
-              {
-                x: data.plaqueData.position.x,
-                y: 1.5,
-                z: data.plaqueData.position.z
-              },
-              1300
-            );
+            handlersRef.current.focusPlaque(data.plaqueData);
           } else if (data.interactType === 'letter') {
-            if (audioRef.current) audioRef.current.playSparkle();
-            setLetterModalOpen(true);
-            flyCameraTo({ x: 0, y: 2.6, z: -85.2 }, { x: 0, y: 1.75, z: -88.5 }, 1300);
+            handlersRef.current.openRoyalLetter();
           } else if (data.interactType === 'crown') {
             handlersRef.current.handleClaimCrown();
           }
@@ -1936,14 +2973,22 @@ export default function App() {
 
     let animId;
     let lastProximityCheck = 0;
+    let prevNow = performance.now();
+    let prevFireworksActive = false;
 
     const animate = (now) => {
       animId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) * 0.001));
+      prevNow = now;
       const t = now * 0.001;
       const sc = sceneObjectsRef.current;
 
+      if (portraitHalo) {
+        portraitHalo.material.opacity = 0.36 + Math.sin(t * 1.6) * 0.09;
+      }
+
       if (sc.doorsOpening && sc.doorsOpenAmount < 1) {
-        sc.doorsOpenAmount = Math.min(1, sc.doorsOpenAmount + 0.009);
+        sc.doorsOpenAmount = Math.min(1, sc.doorsOpenAmount + dt * 0.54);
         const eased = 1 - Math.pow(1 - sc.doorsOpenAmount, 3);
         const targetAngle = eased * (Math.PI * 0.62);
         if (sc.leftDoorPivot) sc.leftDoorPivot.rotation.y = targetAngle;
@@ -1953,7 +2998,7 @@ export default function App() {
       if (sc.crownGroup) {
         sc.crownGroup.rotation.y = t * (sc.crownClaimedAnim ? 1.15 : 0.45);
         if (sc.crownClaimedAnim && sc.crownHeightOffset < 1.15) {
-          sc.crownHeightOffset = Math.min(1.15, sc.crownHeightOffset + 0.008);
+          sc.crownHeightOffset = Math.min(1.15, sc.crownHeightOffset + dt * 0.48);
         }
         sc.crownGroup.position.y = 2.85 + sc.crownHeightOffset + Math.sin(t * 2.2) * 0.06;
         if (sc.crownClaimedAnim && sc.crownLight) {
@@ -1965,11 +3010,12 @@ export default function App() {
         bush.rotation.z = Math.sin(t * 1.4 + idx) * 0.022;
       });
 
+      const stepFactor = dt * 60;
       petalMeshes.forEach((p) => {
-        p.position.y -= p.userData.speedY;
-        p.position.x += Math.sin(t + p.userData.phase) * 0.015;
-        p.rotation.x += p.userData.rotSpeed;
-        p.rotation.y += p.userData.rotSpeed * 0.8;
+        p.position.y -= p.userData.speedY * stepFactor;
+        p.position.x += Math.sin(t + p.userData.phase) * 0.015 * stepFactor;
+        p.rotation.x += p.userData.rotSpeed * stepFactor;
+        p.rotation.y += p.userData.rotSpeed * 0.8 * stepFactor;
         if (p.position.y < 0.2) {
           p.position.y = 13.5;
         }
@@ -1977,11 +3023,112 @@ export default function App() {
 
       const posAttr = dustGeo.getAttribute('position');
       for (let i = 0; i < dustCount; i++) {
-        let py = posAttr.getY(i) + 0.004;
+        let py = posAttr.getY(i) + 0.004 * stepFactor;
         if (py > 12) py = 0.6;
         posAttr.setY(i, py);
       }
       posAttr.needsUpdate = true;
+
+      // Subtle twilight star shimmer
+      starMat.opacity = 0.56 + Math.sin(t * 1.1) * 0.16;
+
+      // Courtyard fountain water jet animation
+      const fAttr = fountainDropGeo.getAttribute('position');
+      for (let i = 0; i < fountainDropCount; i++) {
+        const m = fountainDropMeta[i];
+        const u = (t * m.speed + m.phase) % 1;
+        if (m.isCenter) {
+          const r = u * m.spread;
+          const y = 3.85 + 2.8 * u - 3.3 * u * u;
+          fAttr.setXYZ(i, Math.cos(m.angle) * r, y, Math.sin(m.angle) * r);
+        } else {
+          const r = 0.35 + u * m.spread;
+          const y = 2.65 + 2.9 * u - 4.7 * u * u;
+          fAttr.setXYZ(i, Math.cos(m.angle) * r, Math.max(0.88, y), Math.sin(m.angle) * r);
+        }
+      }
+      fAttr.needsUpdate = true;
+
+      fountainRipples.forEach((rip) => {
+        const ru = (t * 0.55 + rip.userData.offset) % 1;
+        const scale = 1 + ru * 3.1;
+        rip.scale.set(scale, scale, 1);
+        rip.material.opacity = (1 - ru) * 0.42;
+      });
+
+      // Rose Garden fireflies
+      const ffAttr = fireflyGeo.getAttribute('position');
+      for (let i = 0; i < fireflyCount; i++) {
+        const b = fireflyBase[i];
+        ffAttr.setXYZ(
+          i,
+          b.x + Math.sin(t * 0.7 + b.phase) * 0.7,
+          b.y + Math.sin(t * 1.2 + b.phase * 1.7) * 0.45,
+          b.z + Math.cos(t * 0.6 + b.phase) * 0.7
+        );
+      }
+      ffAttr.needsUpdate = true;
+      fireflyMat.opacity = 0.55 + Math.sin(t * 2.1) * 0.25;
+
+      // Floating glowing sky lanterns
+      lanternMeshes.forEach((lg) => {
+        lg.position.y += lg.userData.speedY * dt * 60;
+        lg.position.x += Math.sin(t * 0.45 + lg.userData.phase) * lg.userData.driftAmp * dt * 60;
+        lg.rotation.y = Math.sin(t * 0.35 + lg.userData.phase) * 0.15;
+        if (lg.position.y > 52) {
+          lg.position.y = 4.5;
+        }
+      });
+
+      // Immediate double opening salvo on entering Scene 9 + continuous finale bursts
+      if (sc.fireworksActive && !prevFireworksActive) {
+        spawnFireworkBurst(-24, 38, 48, '#f3e5ab');
+        spawnFireworkBurst(24, 42, 52, '#f48fb1');
+        lastFireworkTime = t;
+        if (audioRef.current) audioRef.current.playFirework();
+      }
+      prevFireworksActive = sc.fireworksActive;
+
+      if (sc.fireworksActive && t - lastFireworkTime > 1.25) {
+        lastFireworkTime = t;
+        const fx = (Math.random() - 0.5) * 72;
+        const fy = 28 + Math.random() * 22;
+        const fz = 42 + Math.random() * 24;
+        const color = fireworkColors[Math.floor(Math.random() * fireworkColors.length)];
+        spawnFireworkBurst(fx, fy, fz, color);
+        if (audioRef.current) audioRef.current.playFirework();
+      }
+
+      const stepScale = dt * 60;
+      const damp = Math.pow(0.985, stepScale);
+      for (let b = fireworkBursts.length - 1; b >= 0; b--) {
+        const burst = fireworkBursts[b];
+        burst.age += dt;
+        const progress = burst.age / burst.maxAge;
+        if (progress >= 1) {
+          scene.remove(burst.pts);
+          burst.geo.dispose();
+          burst.mat.dispose();
+          fireworkBursts.splice(b, 1);
+          continue;
+        }
+        const bPos = burst.geo.getAttribute('position');
+        for (let i = 0; i < fireworkParticlesPerBurst; i++) {
+          const v = burst.velocities[i];
+          v.vx *= damp;
+          v.vy = v.vy * damp - 0.0055 * stepScale;
+          v.vz *= damp;
+          bPos.setXYZ(
+            i,
+            bPos.getX(i) + v.vx * stepScale,
+            bPos.getY(i) + v.vy * stepScale,
+            bPos.getZ(i) + v.vz * stepScale
+          );
+        }
+        bPos.needsUpdate = true;
+        burst.mat.opacity = Math.max(0, 1 - Math.pow(progress, 1.35));
+        burst.mat.size = 2.4 + progress * 1.25;
+      }
 
       if (sc.cameraTween) {
         const tw = sc.cameraTween;
@@ -2003,7 +3150,7 @@ export default function App() {
           sc.cameraTween = null;
           if (cb) cb();
         }
-      } else {
+      } else if (!sc.modalOpen) {
         let moveZ = sc.moveState.forward;
         let moveX = sc.moveState.right;
 
@@ -2080,7 +3227,7 @@ export default function App() {
         if (!detected && Math.hypot(cx - 0, cz - -26) < 8.5) {
           detected = {
             type: 'portrait',
-            title: 'Some princess wear tikas too.',
+            title: 'Some princesses wear tikas too.',
             subtitle: 'The Sovereign Portrait of Princess Shruti',
             buttonText: 'INSPECT ROYAL PORTRAIT'
           };
@@ -2128,7 +3275,16 @@ export default function App() {
     animId = requestAnimationFrame(animate);
 
     return () => {
+      sceneAlive = false;
       cancelAnimationFrame(animId);
+      fireworkBursts.forEach((b) => {
+        scene.remove(b.pts);
+        b.geo.dispose();
+        b.mat.dispose();
+      });
+      glowSpriteTex.dispose();
+      lanternTex.dispose();
+      moonTex.dispose();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('pointerdown', handlePointerDown);
@@ -2140,17 +3296,77 @@ export default function App() {
   }, [flyCameraTo]);
 
   const setMobileMove = (forward, right) => {
+    if ((forward !== 0 || right !== 0) && tourActiveRef.current) {
+      stopGuidedTour();
+    }
     sceneObjectsRef.current.moveState = { forward, right };
   };
 
+  // Smart keyboard shortcuts: Escape closes active modal first, Arrows cycle Memories
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code === 'Escape') {
+        if (activeMemoryIndex !== null) {
+          stopGuidedTour();
+          setActiveMemoryIndex(null);
+        } else if (portraitModalOpen) {
+          stopGuidedTour();
+          setPortraitModalOpen(false);
+        } else if (activePlaque) {
+          stopGuidedTour();
+          setActivePlaque(null);
+        } else if (letterModalOpen) {
+          stopGuidedTour();
+          setLetterModalOpen(false);
+        } else if (crownRevealCardOpen) {
+          stopGuidedTour();
+          setCrownRevealCardOpen(false);
+        } else {
+          setControlsModalOpen((prev) => !prev);
+        }
+      } else if (activeMemoryIndex !== null && e.code === 'ArrowLeft') {
+        stopGuidedTour();
+        focusMemoryFrame((activeMemoryIndex - 1 + memories.length) % memories.length);
+      } else if (activeMemoryIndex !== null && e.code === 'ArrowRight') {
+        stopGuidedTour();
+        focusMemoryFrame((activeMemoryIndex + 1) % memories.length);
+      } else if (stage === 'invitation' && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        handleEnterPalace();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    activeMemoryIndex,
+    activePlaque,
+    crownRevealCardOpen,
+    focusMemoryFrame,
+    letterModalOpen,
+    memories.length,
+    portraitModalOpen,
+    stage,
+    stopGuidedTour
+  ]);
+
   const currentMemory = activeMemoryIndex !== null ? memories[activeMemoryIndex] : null;
+  const currentWaypointIdx = Math.max(
+    0,
+    SCENE_WAYPOINTS.findIndex((w) => w.id === activeWaypoint)
+  );
+  const journeyPercent = ((currentWaypointIdx + 1) / SCENE_WAYPOINTS.length) * 100;
+  const activePlaqueIdx = activePlaque
+    ? GARDEN_PLAQUES.findIndex((p) => p.id === activePlaque.id)
+    : -1;
 
   if (webglError) {
     return (
-      <div className="min-h-screen bg-[#24050e] text-[#fdfbf7] flex flex-col items-center justify-center p-8 text-center font-serif">
-        <Crown className="w-16 h-16 text-[#d4af37] mb-4" />
-        <h1 className="text-3xl font-bold text-[#f3e5ab] mb-2">THE DISNEY REGENCY</h1>
-        <p className="max-w-md text-[#e8b4bc]">
+      <div className="min-h-screen bg-[#24050e] text-[#fdfbf7] flex flex-col items-center justify-center p-8 text-center font-editorial">
+        <Crown className="w-16 h-16 text-[#d4af37] mb-4 animate-crown-float" />
+        <h1 className="font-display text-3xl font-bold tracking-[0.15em] text-[#f3e5ab] mb-2">
+          THE DISNEY REGENCY
+        </h1>
+        <p className="max-w-md text-lg text-[#e8b4bc]">
           Happy Princess Day, Your Highness Shruti! Please enable hardware acceleration (WebGL) in
           your browser to explore your 3D Royal Palace.
         </p>
@@ -2159,7 +3375,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#1a040a] select-none font-serif text-[#fdfbf7]">
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#1a040a] select-none font-editorial text-[#fdfbf7]">
       {/* 3D THREE.JS PALACE CANVAS */}
       <div
         ref={mountRef}
@@ -2189,62 +3405,77 @@ export default function App() {
       ==================================================================== */}
       {stage === 'invitation' && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-b from-[#1a040b] via-[#2e0713] to-[#170308] p-4 sm:p-6 text-center overflow-y-auto">
-          <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-50">
-            {[...Array(20)].map((_, i) => (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-55">
+            {[...Array(24)].map((_, i) => (
               <div
                 key={i}
                 className="absolute rounded-full bg-[#f3e5ab] animate-pulse"
                 style={{
-                  width: `${3 + (i % 4)}px`,
-                  height: `${3 + (i % 4)}px`,
+                  width: `${2 + (i % 4)}px`,
+                  height: `${2 + (i % 4)}px`,
                   left: `${(i * 19) % 100}%`,
                   top: `${(i * 27) % 100}%`,
-                  animationDuration: `${2 + (i % 3)}s`
+                  animationDuration: `${2.2 + (i % 3) * 0.7}s`,
+                  boxShadow: '0 0 8px rgba(243, 229, 171, 0.75)'
                 }}
               />
             ))}
           </div>
 
-          <div className="relative max-w-xl w-full border border-[#d4af37]/50 bg-[#260610]/85 backdrop-blur-md p-6 sm:p-12 rounded-sm shadow-[0_0_80px_rgba(212,175,55,0.18)] my-auto">
+          <div className="animate-royal-fade-up relative max-w-xl w-full border border-[#d4af37]/55 bg-[#24050e]/88 backdrop-blur-md p-7 sm:p-12 rounded-sm shadow-[0_0_95px_rgba(212,175,55,0.2)] my-auto">
             <div className="absolute inset-2 border border-[#d4af37]/25 pointer-events-none" />
+            <div className="corner-flourish corner-tl" />
+            <div className="corner-flourish corner-tr" />
+            <div className="corner-flourish corner-bl" />
+            <div className="corner-flourish corner-br" />
 
-            <div className="mx-auto mb-5 w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-[#d4af37] bg-[#3b0a18] flex items-center justify-center shadow-[0_0_30px_rgba(212,175,55,0.35)]">
+            <div className="mx-auto mb-5 w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-[#d4af37] bg-[#3b0a18] flex items-center justify-center shadow-[0_0_32px_rgba(212,175,55,0.38)] animate-crown-float">
               <Crown className="w-8 h-8 sm:w-10 sm:h-10 text-[#f3e5ab]" />
             </div>
 
-            <p className="text-[10px] sm:text-xs tracking-[0.3em] uppercase text-[#e8b4bc] mb-2">
+            <p className="font-display text-[10px] sm:text-xs tracking-[0.34em] uppercase text-[#e8b4bc] mb-2">
               A Royal Princess Day Dedication
             </p>
-            <h1 className="text-2xl sm:text-5xl font-bold tracking-[0.14em] text-[#f3e5ab] mb-2">
+            <h1 className="font-display text-2xl sm:text-5xl font-bold tracking-[0.14em] text-[#f3e5ab] mb-2 drop-shadow-[0_2px_18px_rgba(212,175,55,0.28)]">
               THE DISNEY REGENCY
             </h1>
-            <p className="text-base sm:text-xl italic text-[#d8a7b1] mb-6 sm:mb-8">
+            <p className="text-lg sm:text-2xl italic text-[#d8a7b1] mb-6 sm:mb-8">
               A Royal Experience for Princess Shruti
             </p>
 
             <div className="max-w-xs mx-auto mb-6 sm:mb-8">
-              <div className="flex items-center justify-between text-xs tracking-[0.2em] text-[#f3e5ab]/80 uppercase mb-2">
-                <span>Preparing your palace...</span>
+              <div className="flex items-center justify-between font-display text-[10px] sm:text-xs tracking-[0.22em] text-[#f3e5ab]/85 uppercase mb-2">
+                <span>{loadingProgress >= 100 ? 'Your palace awaits' : 'Preparing your palace...'}</span>
                 <span>{loadingProgress}%</span>
               </div>
               <div className="w-full h-1.5 bg-[#160308] border border-[#d4af37]/40 overflow-hidden rounded-full">
                 <div
-                  className="h-full bg-gradient-to-r from-[#d4af37] via-[#f3e5ab] to-[#d4af37] transition-all duration-150"
+                  className="h-full bg-gradient-to-r from-[#b8860b] via-[#f3e5ab] to-[#d4af37] transition-all duration-300"
                   style={{ width: `${loadingProgress}%` }}
                 />
               </div>
             </div>
 
-            <button
-              onClick={handleEnterPalace}
-              className="group relative inline-flex items-center gap-2 sm:gap-3 px-6 sm:px-8 py-3.5 sm:py-4 bg-gradient-to-r from-[#b8860b] via-[#d4af37] to-[#b8860b] text-[#1f040b] font-bold tracking-[0.18em] text-xs sm:text-sm uppercase rounded-sm shadow-[0_0_35px_rgba(212,175,55,0.45)] hover:scale-[1.02] active:scale-[0.99] transition-all cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-[#24050e]" />
-              <span>[ ENTER THE PALACE ]</span>
-              <Sparkles className="w-4 h-4 text-[#24050e]" />
-            </button>
+            <div className="flex flex-col items-center gap-3">
+              <button
+                onClick={handleEnterPalace}
+                className="btn-royal-gold font-display group relative inline-flex items-center gap-2 sm:gap-3 px-7 sm:px-9 py-3.5 sm:py-4 text-[#1f040b] font-bold tracking-[0.2em] text-xs sm:text-sm uppercase rounded-sm shadow-[0_0_35px_rgba(212,175,55,0.45)] hover:scale-[1.03] active:scale-[0.98] cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-[#24050e]" />
+                <span>Enter the Palace</span>
+                <Sparkles className="w-4 h-4 text-[#24050e]" />
+              </button>
 
-            <p className="mt-5 text-[11px] tracking-widest text-[#e8b4bc]/70 uppercase">
+              <button
+                onClick={startGuidedTour}
+                className="font-display inline-flex items-center gap-1.5 px-4 py-1.5 text-[10px] sm:text-[11px] tracking-[0.22em] uppercase text-[#f3e5ab]/80 hover:text-[#fdfbf7] border-b border-transparent hover:border-[#d4af37]/70 transition cursor-pointer"
+              >
+                <Play className="w-3 h-3 text-[#d4af37]" />
+                <span>Or Sit Back for a Guided Tour</span>
+              </button>
+            </div>
+
+            <p className="mt-6 text-xs sm:text-sm italic text-[#e8b4bc]/75">
               I hope your wait will be worth it.
             </p>
           </div>
@@ -2253,12 +3484,12 @@ export default function App() {
 
       {/* CINEMATIC INTRO SUBTITLE OVERLAY */}
       {stage === 'cinematic_intro' && (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-30 flex flex-col items-center text-center px-4">
-          <p className="text-xs tracking-[0.35em] uppercase text-[#f3e5ab] mb-1 drop-shadow">
+        <div className="pointer-events-none fixed inset-x-0 top-20 z-30 flex flex-col items-center text-center px-4 animate-royal-fade-up">
+          <p className="font-display text-[11px] tracking-[0.38em] uppercase text-[#f3e5ab] mb-1 drop-shadow">
             THE DISNEY REGENCY
           </p>
-          <h2 className="text-xl sm:text-3xl italic text-[#fdfbf7] drop-shadow-lg">
-            Preparing your palace...
+          <h2 className="text-2xl sm:text-4xl italic text-[#fdfbf7] drop-shadow-[0_4px_20px_rgba(0,0,0,0.8)]">
+            Welcome home, Your Highness...
           </h2>
         </div>
       )}
@@ -2273,17 +3504,40 @@ export default function App() {
               <Crown className="w-4 h-4 text-[#f3e5ab]" />
             </div>
             <div className="truncate">
-              <div className="text-[11px] sm:text-sm font-bold tracking-[0.15em] sm:tracking-[0.2em] text-[#f3e5ab] uppercase truncate">
+              <div className="font-display text-[11px] sm:text-sm font-bold tracking-[0.15em] sm:tracking-[0.2em] text-[#f3e5ab] uppercase truncate">
                 The Disney Regency
               </div>
-              <div className="text-[11px] text-[#e8b4bc] italic hidden sm:block truncate">
+              <div className="text-xs sm:text-[13px] text-[#e8b4bc] italic hidden sm:block truncate">
                 {SCENE_WAYPOINTS.find((w) => w.id === activeWaypoint)?.description}
               </div>
             </div>
           </div>
 
           {/* Right Controls: All accessible on both Phone and Desktop */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              onClick={() => (tourActive ? stopGuidedTour() : startGuidedTour())}
+              className={`font-display flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border text-[10px] sm:text-[11px] tracking-wider uppercase transition cursor-pointer ${
+                tourActive
+                  ? 'border-[#f3e5ab] bg-[#d4af37] text-[#1a040a] font-bold shadow-[0_0_18px_rgba(212,175,55,0.5)]'
+                  : 'border-[#d4af37]/60 bg-[#3b0a18]/85 hover:bg-[#4a0e1e] text-[#f3e5ab]'
+              }`}
+              title={tourActive ? 'Pause Guided Royal Tour' : 'Start Guided Royal Tour'}
+            >
+              {tourActive ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1a040a] animate-tour-dot" />
+                  <Pause className="w-3 h-3" />
+                  <span className="hidden sm:inline">Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3 h-3 text-[#d4af37]" />
+                  <span>Tour</span>
+                </>
+              )}
+            </button>
+
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[#d4af37]/35 bg-[#24050e]/80">
               <Music className="w-3.5 h-3.5 text-[#d4af37]" />
               <input
@@ -2369,19 +3623,17 @@ export default function App() {
                     if (audioRef.current) audioRef.current.playSparkle();
                     setPortraitModalOpen(true);
                   } else if (nearbyPrompt.type === 'plaque') {
-                    if (audioRef.current) audioRef.current.playSparkle();
-                    setActivePlaque(nearbyPrompt.plaque);
+                    focusPlaque(nearbyPrompt.plaque);
                   } else if (nearbyPrompt.type === 'letter') {
-                    if (audioRef.current) audioRef.current.playSparkle();
-                    setLetterModalOpen(true);
+                    openRoyalLetter();
                   } else if (nearbyPrompt.type === 'crown') {
                     handleClaimCrown();
                   }
                 }}
-                className="inline-flex items-center gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-gradient-to-r from-[#b8860b] via-[#d4af37] to-[#b8860b] text-[#1f040b] font-bold text-[11px] sm:text-xs tracking-[0.18em] uppercase rounded-sm shadow-[0_0_25px_rgba(212,175,55,0.45)] active:scale-95 transition cursor-pointer"
+                className="btn-royal-gold font-display inline-flex items-center gap-2 px-5 py-2 sm:px-6 sm:py-2.5 text-[#1f040b] font-bold text-[11px] sm:text-xs tracking-[0.18em] uppercase rounded-sm shadow-[0_0_25px_rgba(212,175,55,0.45)] active:scale-95 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>[ {nearbyPrompt.buttonText} ]</span>
+                <span>{nearbyPrompt.buttonText}</span>
               </button>
             </div>
           </div>
@@ -2472,84 +3724,98 @@ export default function App() {
       ==================================================================== */}
       {currentMemory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
-          <div className="relative max-w-3xl w-full max-h-[88dvh] overflow-y-auto bg-[#24050e] border-2 border-[#d4af37] rounded-sm shadow-[0_0_70px_rgba(212,175,55,0.3)] grid grid-cols-1 md:grid-cols-2">
-            {/* Sticky Close Button so it's always reachable on mobile */}
+          <div className="animate-royal-modal relative max-w-3xl w-full bg-[#24050e] border-2 border-[#d4af37] rounded-sm shadow-[0_0_75px_rgba(212,175,55,0.32)]">
+            <div className="corner-flourish corner-tl z-10" />
+            <div className="corner-flourish corner-bl z-10" />
+            <div className="corner-flourish corner-tr z-10" />
+            <div className="corner-flourish corner-br z-10" />
+            {/* Pinned directly to card corner so it never detaches on mobile */}
             <button
-              onClick={() => setActiveMemoryIndex(null)}
-              className="fixed sm:absolute top-5 right-5 z-20 w-9 h-9 rounded-full bg-[#1a040a] border-2 border-[#d4af37] flex items-center justify-center text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] shadow-lg transition cursor-pointer"
+              onClick={() => {
+                stopGuidedTour();
+                setActiveMemoryIndex(null);
+              }}
+              className="absolute -top-3.5 -right-3.5 sm:top-3.5 sm:right-3.5 z-20 w-9 h-9 rounded-full bg-[#1a040a] border-2 border-[#d4af37] flex items-center justify-center text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] shadow-lg transition cursor-pointer"
+              aria-label="Close memory card"
             >
               <X className="w-5 h-5" />
             </button>
 
-            {/* Left Column: Photograph Display */}
-            <div className="relative bg-[#160309] flex flex-col items-center justify-center p-4 sm:p-6 border-b md:border-b-0 md:border-r border-[#d4af37]/40">
-              {currentMemory.imageUrl ? (
-                <img
-                  src={currentMemory.imageUrl}
-                  alt={currentMemory.title}
-                  onError={handleImgError}
-                  className="w-full max-h-56 sm:max-h-80 object-contain sm:object-cover border border-[#d4af37] rounded-sm shadow-lg"
-                />
-              ) : (
-                <div className="w-full h-52 sm:h-80 border border-[#d4af37]/60 bg-gradient-to-b from-[#3b0a18] to-[#1a040a] flex flex-col items-center justify-center p-4 text-center rounded-sm">
-                  <Crown className="w-10 h-10 sm:w-14 sm:h-14 text-[#d4af37] mb-2 opacity-90" />
-                  <p className="text-xs tracking-[0.25em] uppercase text-[#f3e5ab] mb-1">
-                    {currentMemory.code}
-                  </p>
-                  <p className="text-base sm:text-lg font-bold text-[#fdfbf7] mb-1">
-                    {currentMemory.title}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Right Column: Editorial Memory Story & Navigation */}
-            <div className="p-5 sm:p-8 flex flex-col justify-between bg-gradient-to-br from-[#2b0712] to-[#190309]">
-              <div>
-                <div className="text-[10px] sm:text-xs tracking-[0.25em] uppercase text-[#d4af37] mb-1">
-                  THE ROYAL GALLERY OF MEMORIES
-                </div>
-                <div className="text-xs italic text-[#e8b4bc] mb-3">{currentMemory.code}</div>
-
-                <h3 className="text-xl sm:text-3xl font-bold text-[#f3e5ab] mb-3 leading-snug">
-                  {currentMemory.title}
-                </h3>
-
-                <div className="w-16 h-0.5 bg-[#d4af37] mb-4" />
-
-                <p className="text-sm sm:text-base leading-relaxed text-[#fdfbf7]/90 italic mb-6">
-                  "{currentMemory.caption}"
-                </p>
+            <div className="max-h-[85dvh] overflow-y-auto grid grid-cols-1 md:grid-cols-2">
+              {/* Left Column: Photograph Display */}
+              <div className="relative bg-[#160309] flex flex-col items-center justify-center p-4 sm:p-6 border-b md:border-b-0 md:border-r border-[#d4af37]/40">
+                {currentMemory.imageUrl ? (
+                  <img
+                    src={currentMemory.imageUrl}
+                    alt={currentMemory.title}
+                    onError={handleImgError}
+                    className="w-full max-h-56 sm:max-h-80 object-contain sm:object-cover border border-[#d4af37] ring-1 ring-[#f3e5ab]/25 rounded-sm shadow-[0_8px_32px_rgba(0,0,0,0.6)]"
+                  />
+                ) : (
+                  <div className="w-full h-52 sm:h-80 border border-[#d4af37]/60 bg-gradient-to-b from-[#3b0a18] to-[#1a040a] flex flex-col items-center justify-center p-4 text-center rounded-sm">
+                    <Crown className="w-10 h-10 sm:w-14 sm:h-14 text-[#d4af37] mb-2 opacity-90" />
+                    <p className="font-display text-xs tracking-[0.25em] uppercase text-[#f3e5ab] mb-1">
+                      {currentMemory.code}
+                    </p>
+                    <p className="text-lg font-bold text-[#fdfbf7] mb-1">
+                      {currentMemory.title}
+                    </p>
+                  </div>
+                )}
               </div>
 
-              {/* Previous / Next Memory Controls */}
-              <div className="pt-3 border-t border-[#d4af37]/30 flex items-center justify-between gap-2">
-                <button
-                  onClick={() => {
-                    const prevIdx =
-                      (activeMemoryIndex - 1 + memories.length) % memories.length;
-                    focusMemoryFrame(prevIdx);
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-2 border border-[#d4af37]/60 rounded-sm text-xs tracking-wider uppercase text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Prev</span>
-                </button>
+              {/* Right Column: Editorial Memory Story & Navigation */}
+              <div className="p-5 sm:p-8 flex flex-col justify-between bg-gradient-to-br from-[#2b0712] to-[#190309]">
+                <div>
+                  <div className="font-display text-[10px] sm:text-[11px] tracking-[0.28em] uppercase text-[#d4af37] mb-1">
+                    The Royal Gallery of Memories
+                  </div>
+                  <div className="font-display text-xs tracking-[0.18em] text-[#e8b4bc] mb-3">
+                    {currentMemory.code}
+                  </div>
 
-                <span className="text-xs text-[#e8b4bc]">
-                  {activeMemoryIndex + 1} / {memories.length}
-                </span>
+                  <h3 className="text-2xl sm:text-3xl font-bold text-[#f3e5ab] mb-3 leading-snug">
+                    {currentMemory.title}
+                  </h3>
 
-                <button
-                  onClick={() => {
-                    const nextIdx = (activeMemoryIndex + 1) % memories.length;
-                    focusMemoryFrame(nextIdx);
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-2 border border-[#d4af37]/60 rounded-sm text-xs tracking-wider uppercase text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+                  <div className="w-16 h-0.5 bg-gradient-to-r from-[#d4af37] to-transparent mb-4" />
+
+                  <p className="text-base sm:text-xl leading-relaxed text-[#fdfbf7]/92 italic mb-6">
+                    "{currentMemory.caption}"
+                  </p>
+                </div>
+
+                {/* Previous / Next Memory Controls */}
+                <div className="pt-3 border-t border-[#d4af37]/30 flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => {
+                      stopGuidedTour();
+                      const prevIdx =
+                        (activeMemoryIndex - 1 + memories.length) % memories.length;
+                      focusMemoryFrame(prevIdx);
+                    }}
+                    className="font-display inline-flex items-center gap-1 px-3 py-2 border border-[#d4af37]/60 rounded-sm text-[11px] tracking-wider uppercase text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Prev</span>
+                  </button>
+
+                  <span className="font-display text-xs tracking-widest text-[#e8b4bc]">
+                    {activeMemoryIndex + 1} / {memories.length}
+                  </span>
+
+                  <button
+                    onClick={() => {
+                      stopGuidedTour();
+                      const nextIdx = (activeMemoryIndex + 1) % memories.length;
+                      focusMemoryFrame(nextIdx);
+                    }}
+                    className="font-display inline-flex items-center gap-1 px-3 py-2 border border-[#d4af37]/60 rounded-sm text-[11px] tracking-wider uppercase text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -2561,36 +3827,47 @@ export default function App() {
       ==================================================================== */}
       {portraitModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
-          <div className="relative max-w-lg w-full max-h-[88dvh] overflow-y-auto bg-[#24050e] border-2 border-[#d4af37] p-5 sm:p-8 rounded-sm text-center shadow-[0_0_80px_rgba(212,175,55,0.35)]">
+          <div className="animate-royal-modal relative max-w-lg w-full max-h-[88dvh] overflow-y-auto bg-[#24050e] border-2 border-[#d4af37] p-6 sm:p-8 rounded-sm text-center shadow-[0_0_85px_rgba(212,175,55,0.38)]">
+            <div className="corner-flourish corner-tl" />
+            <div className="corner-flourish corner-br" />
             <button
-              onClick={() => setPortraitModalOpen(false)}
+              onClick={() => {
+                stopGuidedTour();
+                setPortraitModalOpen(false);
+              }}
               className="sticky sm:absolute top-2 right-2 ml-auto w-9 h-9 rounded-full bg-[#1a040a] border-2 border-[#d4af37] flex items-center justify-center text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <p className="text-xs tracking-[0.3em] uppercase text-[#d4af37] mb-1">
-              THE ROYAL PORTRAIT HALL
+            <p className="font-display text-[11px] tracking-[0.32em] uppercase text-[#d4af37] mb-1">
+              The Royal Portrait Hall
             </p>
-            <h3 className="text-lg sm:text-2xl font-bold text-[#f3e5ab] italic mb-4">
-              "Some princess wear tikas too."
+            <h3 className="text-2xl sm:text-3xl font-bold text-[#f3e5ab] italic mb-5">
+              "Some princesses wear tikas too."
             </h3>
 
-            <div className="mx-auto w-52 h-64 sm:w-64 sm:h-80 border-4 border-[#d4af37] bg-[#3b0a18] rounded-sm overflow-hidden shadow-[0_0_35px_rgba(212,175,55,0.3)] mb-5 flex items-center justify-center">
-              {shrutiPortraitUrl ? (
-                <img
-                  src={shrutiPortraitUrl}
-                  alt="Princess Shruti Royal Portrait"
-                  onError={handleImgError}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="p-4 text-center">
-                  <Crown className="w-12 h-12 text-[#f3e5ab] mx-auto mb-2" />
-                  <p className="text-base font-bold text-[#fdfbf7]">HER ROYAL HIGHNESS</p>
-                  <p className="text-lg font-bold text-[#d4af37] mb-2">PRINCESS SHRUTI</p>
-                </div>
-              )}
+            <div className="mx-auto w-56 h-72 sm:w-64 sm:h-80 p-1.5 border-2 border-[#d4af37] bg-[#1a040a] rounded-sm shadow-[0_0_40px_rgba(212,175,55,0.35)] mb-6">
+              <div className="w-full h-full border border-[#f3e5ab]/50 overflow-hidden bg-[#3b0a18] flex items-center justify-center">
+                {shrutiPortraitUrl ? (
+                  <img
+                    src={shrutiPortraitUrl}
+                    alt="Princess Shruti Royal Portrait"
+                    onError={handleImgError}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="p-4 text-center">
+                    <Crown className="w-12 h-12 text-[#f3e5ab] mx-auto mb-2" />
+                    <p className="font-display text-base font-bold text-[#fdfbf7]">
+                      HER ROYAL HIGHNESS
+                    </p>
+                    <p className="font-display text-lg font-bold text-[#d4af37] mb-2">
+                      PRINCESS SHRUTI
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center justify-center">
@@ -2599,7 +3876,7 @@ export default function App() {
                   setPortraitModalOpen(false);
                   navigateToWaypoint('garden');
                 }}
-                className="w-full sm:w-auto px-5 py-2.5 border border-[#d4af37] text-[#f3e5ab] text-xs tracking-widest uppercase rounded-sm hover:bg-[#d4af37]/20 transition cursor-pointer"
+                className="font-display w-full sm:w-auto px-6 py-2.5 border border-[#d4af37] text-[#f3e5ab] text-[11px] tracking-[0.22em] uppercase rounded-sm hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
               >
                 Enter the Rose Garden →
               </button>
@@ -2609,104 +3886,191 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          SCENE 6 MODAL — INTERACTIVE ROSE GARDEN BRASS PLAQUE
+          SCENE 6 MODAL — INTERACTIVE ROSE GARDEN BRASS PLAQUE (SEQUENTIAL)
       ==================================================================== */}
       {activePlaque && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="relative max-w-md w-full max-h-[85dvh] overflow-y-auto bg-gradient-to-b from-[#3d2914] via-[#2b1b0c] to-[#1f1207] border-2 border-[#d4af37] p-6 sm:p-8 rounded-sm text-center shadow-[0_0_60px_rgba(212,175,55,0.4)]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/72 backdrop-blur-sm">
+          <div className="animate-royal-modal relative max-w-md w-full max-h-[85dvh] overflow-y-auto bg-gradient-to-b from-[#3d2914] via-[#2b1b0c] to-[#1f1207] border-2 border-[#d4af37] p-7 sm:p-9 rounded-sm text-center shadow-[0_0_65px_rgba(212,175,55,0.4)]">
             <div className="absolute inset-2 border border-[#f3e5ab]/30 pointer-events-none" />
-            <Flower2 className="w-9 h-9 text-[#e8b4bc] mx-auto mb-3" />
-            <p className="text-xs tracking-[0.25em] uppercase text-[#d4af37] mb-2">
-              {activePlaque.title}
-            </p>
-            <blockquote className="text-xl sm:text-3xl font-bold italic text-[#f3e5ab] my-4 leading-snug">
-              "{activePlaque.quote}"
-            </blockquote>
-            <p className="text-xs text-[#e8b4bc] italic mb-6">{activePlaque.subtext}</p>
+            <div className="corner-flourish corner-tl" />
+            <div className="corner-flourish corner-tr" />
+            <div className="corner-flourish corner-bl" />
+            <div className="corner-flourish corner-br" />
             <button
               onClick={() => {
+                stopGuidedTour();
                 setActivePlaque(null);
-                navigateToWaypoint('letter');
               }}
-              className="px-6 py-2.5 bg-[#d4af37] text-[#1a040a] font-bold text-xs tracking-[0.2em] uppercase rounded-sm hover:bg-[#f3e5ab] transition cursor-pointer"
+              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#1f1207]/90 border border-[#d4af37]/70 flex items-center justify-center text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1f1207] transition cursor-pointer"
             >
-              Go to the Letter →
+              <X className="w-4 h-4" />
             </button>
+            <Flower2 className="w-9 h-9 text-[#e8b4bc] mx-auto mb-3" />
+            <p className="font-display text-[11px] tracking-[0.26em] uppercase text-[#d4af37] mb-2">
+              {activePlaque.title}
+            </p>
+            <blockquote className="text-2xl sm:text-3xl font-semibold italic text-[#f3e5ab] my-4 leading-snug">
+              "{activePlaque.quote}"
+            </blockquote>
+            <p className="text-sm text-[#e8b4bc] italic mb-6">{activePlaque.subtext}</p>
+            {activePlaqueIdx >= 0 && activePlaqueIdx < GARDEN_PLAQUES.length - 1 ? (
+              <button
+                onClick={() => {
+                  stopGuidedTour();
+                  focusPlaque(GARDEN_PLAQUES[activePlaqueIdx + 1]);
+                }}
+                className="btn-royal-gold font-display px-6 py-2.5 text-[#1a040a] font-bold text-[11px] tracking-[0.2em] uppercase rounded-sm shadow-lg cursor-pointer"
+              >
+                Continue Through the Garden →
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  stopGuidedTour();
+                  setActivePlaque(null);
+                  openRoyalLetter();
+                }}
+                className="btn-royal-gold font-display px-6 py-2.5 text-[#1a040a] font-bold text-[11px] tracking-[0.2em] uppercase rounded-sm shadow-lg cursor-pointer"
+              >
+                Go to the Royal Letter →
+              </button>
+            )}
           </div>
         </div>
       )}
 
       {/* ====================================================================
-          SCENE 7 MODAL — THE ROYAL PARCHMENT LETTER (SCROLLABLE ON PHONE)
+          SCENE 7 MODAL — WAX-SEALED ENVELOPE → UNFURLING ROYAL PARCHMENT LETTER
       ==================================================================== */}
       {letterModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
-          <div
-            className="relative max-w-xl w-full max-h-[88dvh] overflow-y-auto p-6 sm:p-12 rounded-sm shadow-[0_0_90px_rgba(212,175,55,0.45)] border-4 border-[#c59b27] text-[#2c1810]"
-            style={{
-              background:
-                'radial-gradient(circle at center, #fdfbf7 0%, #f5ead6 70%, #e6d3b3 100%)'
-            }}
-          >
-            <button
-              onClick={() => setLetterModalOpen(false)}
-              className="sticky top-1 float-right w-8 h-8 rounded-full bg-[#3b0a18] text-[#f3e5ab] flex items-center justify-center hover:bg-[#591125] transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="flex flex-col items-center mb-5 clear-both">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#7a091e] border-2 border-[#d4af37] flex items-center justify-center shadow-md mb-2">
-                <Crown className="w-6 h-6 sm:w-7 sm:h-7 text-[#f3e5ab]" />
-              </div>
-              <p className="text-[10px] sm:text-[11px] tracking-[0.25em] uppercase text-[#7a091e] font-bold text-center">
-                TO: HER ROYAL HIGHNESS SHRUTI
-              </p>
-            </div>
-
-            <div className="space-y-3.5 text-sm sm:text-lg leading-relaxed font-serif text-[#2c1810]">
-              <p className="font-bold text-lg sm:text-xl text-[#4a0e1e]">Dear Shruti,</p>
-              <p>
-                Some people have a way of making even the simplest moments memorable. You're one of
-                those people.
-              </p>
-              <p>
-                From your thoughtful way of looking at things to your brilliant little mind, from
-                your quick answers to your wonderfully unpredictable conversations, there's always
-                something that makes you unmistakably you.
-              </p>
-              <p>
-                And honestly, a princess who doesn't even know when her own Princess Day is deserves
-                a special announcement!
-              </p>
-              <p className="font-bold text-[#7a091e] text-lg sm:text-xl py-1">
-                Happy Princess Day, Your Highness.
-              </p>
-              <p>
-                May you always have reasons to smile, dreams worth chasing, adventures worth
-                remembering, and people who remind you how wonderful you are.
-              </p>
-              <div className="pt-3 text-right">
-                <p className="italic text-[#5c3a21]">With royal regards,</p>
-                <p className="font-bold text-base sm:text-lg text-[#4a0e1e]">
-                  Your Royal Kingdom.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-6 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/82 backdrop-blur-sm">
+          {letterPhase !== 'open' ? (
+            <div className="animate-royal-modal relative max-w-md w-full bg-gradient-to-b from-[#3d0b1a] via-[#2c0713] to-[#1d040c] border-2 border-[#d4af37] p-8 sm:p-10 rounded-sm text-center shadow-[0_0_95px_rgba(212,175,55,0.42)]">
+              <div className="absolute inset-2 border border-[#d4af37]/30 pointer-events-none" />
+              <div className="corner-flourish corner-tl" />
+              <div className="corner-flourish corner-tr" />
+              <div className="corner-flourish corner-bl" />
+              <div className="corner-flourish corner-br" />
               <button
                 onClick={() => {
+                  stopGuidedTour();
                   setLetterModalOpen(false);
-                  navigateToWaypoint('crown');
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#4a0e1e] text-[#f3e5ab] border border-[#d4af37] text-xs font-bold tracking-[0.15em] uppercase rounded-sm hover:bg-[#3b0a18] shadow-lg transition cursor-pointer"
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#1a040a] border border-[#d4af37]/70 flex items-center justify-center text-[#f3e5ab] hover:bg-[#d4af37] hover:text-[#1a040a] transition cursor-pointer"
               >
-                <Crown className="w-4 h-4 text-[#d4af37]" />
-                <span>Proceed to Crown Ceremony →</span>
+                <X className="w-4 h-4" />
               </button>
+
+              <p className="font-display text-[11px] tracking-[0.34em] uppercase text-[#d4af37] mb-2">
+                By Royal Courier
+              </p>
+              <h3 className="font-display text-lg sm:text-xl font-bold tracking-[0.14em] text-[#f3e5ab] mb-1">
+                TO: HER ROYAL HIGHNESS SHRUTI
+              </h3>
+              <p className="text-base italic text-[#e8b4bc] mb-7">
+                A sealed royal decree awaits your touch.
+              </p>
+
+              <button
+                onClick={breakWaxSeal}
+                className={`mx-auto w-24 h-24 rounded-full bg-gradient-to-br from-[#9e0b26] via-[#7a091e] to-[#4b0310] border-2 border-[#d4af37] flex flex-col items-center justify-center text-[#f3e5ab] cursor-pointer ${
+                  letterPhase === 'breaking' ? 'animate-seal-crack' : 'animate-seal-pulse'
+                }`}
+                title="Break the Royal Wax Seal"
+              >
+                <Crown className="w-9 h-9 text-[#f3e5ab]" />
+                <span className="font-display text-[9px] tracking-[0.2em] uppercase mt-0.5">
+                  Break Seal
+                </span>
+              </button>
+
+              <p className="mt-6 font-display text-[10px] tracking-[0.26em] uppercase text-[#f3e5ab]/70">
+                {letterPhase === 'breaking' ? 'Unfurling parchment...' : 'Tap the wax seal to open'}
+              </p>
             </div>
-          </div>
+          ) : (
+            <div
+              className="animate-parchment-unfurl relative max-w-xl w-full max-h-[88dvh] overflow-y-auto p-6 sm:p-12 rounded-sm shadow-[0_0_95px_rgba(212,175,55,0.48)] border-4 border-[#c59b27] text-[#2c1810]"
+              style={{
+                background:
+                  'radial-gradient(circle at center, #fdfbf7 0%, #f5ead6 70%, #e6d3b3 100%)'
+              }}
+            >
+              <button
+                onClick={() => {
+                  stopGuidedTour();
+                  setLetterModalOpen(false);
+                }}
+                className="sticky top-1 float-right w-8 h-8 rounded-full bg-[#3b0a18] text-[#f3e5ab] flex items-center justify-center hover:bg-[#591125] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="flex flex-col items-center mb-5 clear-both">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#7a091e] border-2 border-[#d4af37] flex items-center justify-center shadow-md mb-2">
+                  <Crown className="w-6 h-6 sm:w-7 sm:h-7 text-[#f3e5ab]" />
+                </div>
+                <p className="font-display text-[10px] sm:text-[11px] tracking-[0.28em] uppercase text-[#7a091e] font-bold text-center">
+                  TO: HER ROYAL HIGHNESS SHRUTI
+                </p>
+              </div>
+
+              <div className="space-y-3.5 text-base sm:text-xl leading-relaxed font-editorial text-[#2c1810]">
+                <p
+                  className="animate-letter-line font-bold text-xl sm:text-2xl text-[#4a0e1e]"
+                  style={{ animationDelay: '150ms' }}
+                >
+                  Dear Shruti,
+                </p>
+                <p className="animate-letter-line" style={{ animationDelay: '350ms' }}>
+                  Some people have a way of making even the simplest moments memorable. You're one
+                  of those people.
+                </p>
+                <p className="animate-letter-line" style={{ animationDelay: '600ms' }}>
+                  From your thoughtful way of looking at things to your brilliant little mind, from
+                  your quick answers to your wonderfully unpredictable conversations, there's always
+                  something that makes you unmistakably you.
+                </p>
+                <p className="animate-letter-line" style={{ animationDelay: '850ms' }}>
+                  And honestly, a princess who doesn't even know when her own Princess Day is
+                  deserves a special announcement!
+                </p>
+                <p
+                  className="animate-letter-line font-bold text-[#7a091e] text-xl sm:text-2xl py-1 italic"
+                  style={{ animationDelay: '1100ms' }}
+                >
+                  Happy Princess Day, Your Highness.
+                </p>
+                <p className="animate-letter-line" style={{ animationDelay: '1350ms' }}>
+                  May you always have reasons to smile, dreams worth chasing, adventures worth
+                  remembering, and people who remind you how wonderful you are.
+                </p>
+                <div
+                  className="animate-letter-line pt-3 text-right"
+                  style={{ animationDelay: '1600ms' }}
+                >
+                  <p className="italic text-[#5c3a21]">With royal regards,</p>
+                  <p className="font-display font-bold text-sm sm:text-base tracking-[0.12em] text-[#4a0e1e] uppercase">
+                    Your Royal Kingdom.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 flex items-center justify-center">
+                <button
+                  onClick={() => {
+                    stopGuidedTour();
+                    setLetterModalOpen(false);
+                    navigateToWaypoint('crown');
+                  }}
+                  className="font-display w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#4a0e1e] text-[#f3e5ab] border border-[#d4af37] text-[11px] font-bold tracking-[0.18em] uppercase rounded-sm hover:bg-[#3b0a18] shadow-lg transition cursor-pointer"
+                >
+                  <Crown className="w-4 h-4 text-[#d4af37]" />
+                  <span>Proceed to Crown Ceremony →</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2715,24 +4079,31 @@ export default function App() {
       ==================================================================== */}
       {crownRevealCardOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="relative max-w-md w-full max-h-[88dvh] overflow-y-auto bg-[#24050e]/95 border-2 border-[#d4af37] p-6 sm:p-8 rounded-sm text-center shadow-[0_0_90px_rgba(212,175,55,0.55)]">
+          <div className="animate-royal-modal relative max-w-md w-full max-h-[88dvh] overflow-y-auto bg-[#24050e]/95 border-2 border-[#d4af37] p-6 sm:p-8 rounded-sm text-center shadow-[0_0_95px_rgba(212,175,55,0.55)]">
+            <div className="corner-flourish corner-tl" />
+            <div className="corner-flourish corner-tr" />
+            <div className="corner-flourish corner-bl" />
+            <div className="corner-flourish corner-br" />
             <button
-              onClick={() => setCrownRevealCardOpen(false)}
+              onClick={() => {
+                stopGuidedTour();
+                setCrownRevealCardOpen(false);
+              }}
               className="absolute top-3 right-3 w-8 h-8 rounded-full bg-[#1a040a] border border-[#d4af37] flex items-center justify-center text-[#f3e5ab] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <Crown className="w-10 h-10 sm:w-12 sm:h-12 text-[#f3e5ab] mx-auto mb-2 animate-bounce" />
-            <p className="text-xs tracking-[0.3em] uppercase text-[#d4af37] mb-1">
-              THE ROYAL CORONATION
+            <Crown className="w-10 h-10 sm:w-12 sm:h-12 text-[#f3e5ab] mx-auto mb-2 animate-crown-float" />
+            <p className="font-display text-[11px] tracking-[0.32em] uppercase text-[#d4af37] mb-1">
+              The Royal Coronation
             </p>
-            <h3 className="text-xl sm:text-3xl font-bold text-[#fdfbf7] mb-4">
+            <h3 className="font-display text-xl sm:text-2xl font-bold tracking-[0.08em] text-[#fdfbf7] mb-4">
               Her Royal Highness Shruti
             </h3>
 
             {shrutiPortraitUrl && (
-              <div className="mx-auto w-36 h-44 sm:w-44 sm:h-52 border-2 border-[#d4af37] rounded-sm overflow-hidden mb-4 shadow-[0_0_30px_rgba(212,175,55,0.4)]">
+              <div className="mx-auto w-36 h-44 sm:w-44 sm:h-52 p-1 border-2 border-[#d4af37] bg-[#1a040a] rounded-sm mb-4 shadow-[0_0_32px_rgba(212,175,55,0.4)]">
                 <img
                   src={shrutiPortraitUrl}
                   alt="Princess Shruti"
@@ -2742,59 +4113,91 @@ export default function App() {
               </div>
             )}
 
-            <p className="text-xs sm:text-base italic text-[#e8b4bc] mb-5">
+            <p className="text-base sm:text-lg italic text-[#e8b4bc] mb-5">
               "The crown is yours, Your Highness. May your kingdom forever shine in golden light."
             </p>
 
-            <button
-              onClick={handleLaunchFinalReveal}
-              className="w-full py-3.5 bg-gradient-to-r from-[#b8860b] via-[#f3e5ab] to-[#b8860b] text-[#1a040a] font-bold text-xs tracking-[0.18em] uppercase rounded-sm shadow-[0_0_35px_rgba(243,229,171,0.6)] hover:scale-[1.02] transition cursor-pointer"
-            >
-              ✨ Witness the Final Royal Reveal ✨
-            </button>
+            <div className="flex flex-col gap-2.5">
+              <button
+                onClick={handleLaunchFinalReveal}
+                className="btn-royal-gold font-display w-full py-3.5 text-[#1a040a] font-bold text-xs tracking-[0.18em] uppercase rounded-sm shadow-[0_0_35px_rgba(243,229,171,0.55)] hover:scale-[1.02] cursor-pointer"
+              >
+                Witness the Final Royal Reveal
+              </button>
+
+              <button
+                onClick={handleDownloadCertificate}
+                className="font-display w-full inline-flex items-center justify-center gap-2 py-2.5 border border-[#d4af37]/75 bg-[#3b0a18]/85 hover:bg-[#4a0e1e] text-[#f3e5ab] text-[11px] tracking-[0.18em] uppercase rounded-sm transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#d4af37]" />
+                <span>
+                  {certStatus === 'saving'
+                    ? 'Preparing Certificate...'
+                    : certStatus === 'saved'
+                      ? 'Certificate Saved!'
+                      : 'Save Royal Certificate'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* ====================================================================
-          FINAL SCENE (SCENE 9) — THE ROYAL REVEAL CELEBRATION OVERLAY
+          FINAL SCENE (SCENE 9) — LOWER-BALANCED SO PALACE & FIREWORKS SHINE
       ==================================================================== */}
       {stage === 'final_reveal' && (
-        <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center p-4 text-center">
-          <div className="pointer-events-auto max-w-2xl w-full max-h-[82dvh] overflow-y-auto bg-[#1a040a]/80 backdrop-blur-md border border-[#d4af37]/70 p-6 sm:p-12 rounded-sm shadow-[0_0_90px_rgba(212,175,55,0.35)]">
-            <div className="mx-auto mb-3 w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 border-[#d4af37] bg-[#3b0a18] flex items-center justify-center shadow-[0_0_30px_rgba(212,175,55,0.5)]">
-              <Crown className="w-7 h-7 sm:w-9 sm:h-9 text-[#f3e5ab] animate-pulse" />
+        <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-end pb-16 sm:pb-20 px-3 sm:px-4 text-center">
+          <div className="animate-royal-fade-up pointer-events-auto relative max-w-2xl w-full max-h-[60dvh] overflow-y-auto bg-[#1a040a]/72 backdrop-blur-md border border-[#d4af37]/75 px-5 py-6 sm:px-10 sm:py-8 rounded-sm shadow-[0_0_85px_rgba(212,175,55,0.3)]">
+            <div className="corner-flourish corner-tl" />
+            <div className="corner-flourish corner-tr" />
+            <div className="corner-flourish corner-bl" />
+            <div className="corner-flourish corner-br" />
+
+            <div className="mx-auto mb-2.5 w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-[#d4af37] bg-[#3b0a18]/90 flex items-center justify-center shadow-[0_0_25px_rgba(212,175,55,0.5)] animate-crown-float">
+              <Crown className="w-5 h-5 sm:w-6 sm:h-6 text-[#f3e5ab]" />
             </div>
 
-            <p className="text-[10px] sm:text-sm tracking-[0.35em] uppercase text-[#e8b4bc] mb-2">
-              THE DISNEY REGENCY PROCLAIMS
+            <p className="font-display text-[10px] sm:text-xs tracking-[0.34em] uppercase text-[#e8b4bc] mb-1">
+              The Disney Regency Proclaims
             </p>
-            <h1 className="text-2xl sm:text-5xl font-bold tracking-[0.12em] text-[#f3e5ab] mb-1">
+            <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-[0.14em] text-[#f3e5ab] mb-0.5 drop-shadow">
               HAPPY PRINCESS DAY
             </h1>
-            <h2 className="text-xl sm:text-4xl font-bold tracking-[0.16em] text-[#fdfbf7] mb-5">
+            <h2 className="font-display text-lg sm:text-2xl font-bold tracking-[0.2em] text-[#fdfbf7] mb-3">
               PRINCESS SHRUTI
             </h2>
 
-            <div className="w-20 h-0.5 bg-[#d4af37] mx-auto mb-5" />
+            <div className="w-20 h-0.5 bg-gradient-to-r from-transparent via-[#d4af37] to-transparent mx-auto mb-3" />
 
-            <p className="text-base sm:text-xl italic text-[#f3e5ab] mb-1">
-              "Your royal day has finally arrived."
-            </p>
-            <p className="text-sm sm:text-lg text-[#e8b4bc] mb-6">
-              "Stay magical, Your Highness."
+            <p className="text-base sm:text-xl italic text-[#f3e5ab] mb-5">
+              "Your royal day has finally arrived. Stay magical, Your Highness."
             </p>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              <button
+                onClick={handleDownloadCertificate}
+                className="btn-royal-gold font-display w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-[#1a040a] font-bold text-[11px] tracking-[0.16em] uppercase rounded-sm shadow-lg cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>
+                  {certStatus === 'saving'
+                    ? 'Saving...'
+                    : certStatus === 'saved'
+                      ? 'Saved!'
+                      : 'Save Certificate'}
+                </span>
+              </button>
+
               <button
                 onClick={() => {
                   setStage('exploring');
                   navigateToWaypoint('exterior');
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-[#b8860b] via-[#d4af37] to-[#b8860b] text-[#1a040a] font-bold text-xs tracking-[0.2em] uppercase rounded-sm shadow-lg cursor-pointer"
+                className="font-display w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-[#d4af37] bg-[#3b0a18]/85 text-[#f3e5ab] font-bold text-[11px] tracking-[0.16em] uppercase rounded-sm hover:bg-[#4a0e1e] transition cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>[ REPLAY EXPERIENCE ]</span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Replay</span>
               </button>
 
               <button
@@ -2802,10 +4205,10 @@ export default function App() {
                   setStage('exploring');
                   navigateToWaypoint('gallery');
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 border border-[#d4af37] bg-[#3b0a18]/90 text-[#f3e5ab] font-bold text-xs tracking-[0.2em] uppercase rounded-sm hover:bg-[#4a0e1e] transition cursor-pointer"
+                className="font-display w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-[#d4af37]/60 bg-[#24050e]/85 text-[#f3e5ab] text-[11px] tracking-[0.16em] uppercase rounded-sm hover:bg-[#3b0a18] transition cursor-pointer"
               >
-                <Compass className="w-4 h-4" />
-                <span>[ FREE EXPLORE PALACE ]</span>
+                <Compass className="w-3.5 h-3.5" />
+                <span>Explore</span>
               </button>
             </div>
           </div>
@@ -2817,7 +4220,9 @@ export default function App() {
       ==================================================================== */}
       {controlsModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="relative max-w-md w-full max-h-[88dvh] overflow-y-auto bg-[#24050e] border-2 border-[#d4af37] p-6 sm:p-8 rounded-sm shadow-2xl">
+          <div className="animate-royal-modal relative max-w-md w-full max-h-[88dvh] overflow-y-auto bg-[#24050e] border-2 border-[#d4af37] p-6 sm:p-8 rounded-sm shadow-2xl">
+            <div className="corner-flourish corner-tl" />
+            <div className="corner-flourish corner-br" />
             <button
               onClick={() => setControlsModalOpen(false)}
               className="absolute top-3 right-3 w-8 h-8 rounded-full border border-[#d4af37] flex items-center justify-center text-[#f3e5ab] cursor-pointer"
@@ -2825,13 +4230,13 @@ export default function App() {
               <X className="w-4 h-4" />
             </button>
 
-            <h3 className="text-lg sm:text-xl font-bold text-[#f3e5ab] tracking-wider uppercase mb-4">
+            <h3 className="font-display text-lg sm:text-xl font-bold text-[#f3e5ab] tracking-[0.14em] uppercase mb-4">
               Royal Settings & Guide
             </h3>
 
             {/* Mobile-Accessible Music Volume Slider */}
             <div className="p-3.5 mb-5 rounded-sm border border-[#d4af37]/40 bg-[#3b0a18]/60">
-              <div className="flex items-center justify-between text-xs text-[#f3e5ab] uppercase tracking-wider mb-2">
+              <div className="flex items-center justify-between font-display text-[11px] text-[#f3e5ab] uppercase tracking-wider mb-2">
                 <span className="flex items-center gap-1.5">
                   <Music className="w-3.5 h-3.5 text-[#d4af37]" />
                   Royal Music Volume
@@ -2853,34 +4258,42 @@ export default function App() {
               />
             </div>
 
-            <ul className="space-y-3 text-xs sm:text-sm text-[#fdfbf7]/90 mb-6">
+            <ul className="space-y-3 text-sm sm:text-base text-[#fdfbf7]/90 mb-6">
               <li className="flex items-start gap-2.5">
-                <Move className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
+                <Move className="w-4 h-4 text-[#d4af37] shrink-0 mt-1" />
                 <span>
-                  <strong>Walk Freely:</strong> Use the on-screen touch arrows (bottom-left) or{' '}
-                  <strong>W, A, S, D</strong> keys to walk through every room and garden.
+                  <strong className="text-[#f3e5ab]">Walk Freely:</strong> Use the on-screen touch
+                  arrows (bottom-left) or <strong>W, A, S, D</strong> keys to walk through every
+                  room and garden.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
-                <Compass className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
+                <Compass className="w-4 h-4 text-[#d4af37] shrink-0 mt-1" />
                 <span>
-                  <strong>Look Around:</strong> Touch and drag anywhere on the 3D palace to look
-                  around freely.
+                  <strong className="text-[#f3e5ab]">Look Around:</strong> Touch and drag anywhere
+                  on the 3D palace to look around freely.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
+                <Play className="w-4 h-4 text-[#d4af37] shrink-0 mt-1" />
                 <span>
-                  <strong>Jump to Any Room:</strong> Swipe the bottom bar left/right on your phone
-                  to see all 9 palace milestones (Exterior, Doors, Gallery, Memories, Portrait,
-                  Rose Garden, Letter, Crown, Finale).
+                  <strong className="text-[#f3e5ab]">Guided Tour:</strong> Tap <em>Tour</em> in
+                  the top bar to sit back and enjoy an automatic royal walkthrough ending in
+                  fireworks.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-[#d4af37] shrink-0 mt-1" />
+                <span>
+                  <strong className="text-[#f3e5ab]">Jump to Any Room:</strong> Swipe the bottom
+                  bar left/right to visit all 9 palace milestones.
                 </span>
               </li>
             </ul>
 
             <button
               onClick={() => setControlsModalOpen(false)}
-              className="w-full py-2.5 bg-[#d4af37] text-[#1a040a] font-bold text-xs tracking-[0.2em] uppercase rounded-sm cursor-pointer"
+              className="btn-royal-gold font-display w-full py-2.5 text-[#1a040a] font-bold text-xs tracking-[0.2em] uppercase rounded-sm cursor-pointer"
             >
               Resume Royal Experience
             </button>
@@ -2892,7 +4305,14 @@ export default function App() {
           BOTTOM MILESTONE / SCENE SELECTOR HUD BAR (SWIPEABLE ON MOBILE)
       ==================================================================== */}
       {stage !== 'invitation' && (
-        <nav className="fixed bottom-0 inset-x-0 z-30 bg-gradient-to-t from-[#160308] via-[#160308]/95 to-transparent py-2 px-2 sm:px-3">
+        <nav className="fixed bottom-0 inset-x-0 z-30 bg-gradient-to-t from-[#160308] via-[#160308]/95 to-transparent pt-2.5 pb-2 px-2 sm:px-3">
+          {/* Sleek Royal Journey Progress Line */}
+          <div className="max-w-5xl mx-auto mb-1.5 h-[2px] bg-[#d4af37]/20 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-[#b8860b] via-[#f3e5ab] to-[#d4af37] transition-all duration-700 ease-out"
+              style={{ width: `${journeyPercent}%` }}
+            />
+          </div>
           <div className="max-w-5xl mx-auto flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {SCENE_WAYPOINTS.map((wp) => {
               const isActive = activeWaypoint === wp.id;
@@ -2900,7 +4320,7 @@ export default function App() {
                 <button
                   key={wp.id}
                   onClick={() => navigateToWaypoint(wp.id)}
-                  className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-sm text-[10px] sm:text-[11px] tracking-wider uppercase transition cursor-pointer border ${
+                  className={`font-display shrink-0 px-2.5 sm:px-3 py-1.5 rounded-sm text-[9.5px] sm:text-[10.5px] tracking-wider uppercase transition cursor-pointer border ${
                     isActive
                       ? 'bg-[#d4af37] text-[#1a040a] border-[#f3e5ab] font-bold shadow-[0_0_15px_rgba(212,175,55,0.5)]'
                       : 'bg-[#2a0611]/90 text-[#f3e5ab]/85 border-[#d4af37]/35 hover:border-[#d4af37] hover:text-[#fdfbf7]'
